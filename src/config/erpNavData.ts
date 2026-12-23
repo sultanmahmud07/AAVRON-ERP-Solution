@@ -47,6 +47,7 @@ import {
   Box,
   Tags,
   User,
+  Store,
   Settings as SettingsGear,
 } from "lucide-react";
 
@@ -61,6 +62,7 @@ export interface NavItem {
   url?: string;
   icon: LucideIcon;
   badge?: string;
+  roles?: string[];
   subItems?: NavSubItem[];
 }
 
@@ -220,10 +222,21 @@ export const erpNavSections: NavSection[] = [
   {
     sectionTitle: "System",
     items: [
+      {
+        title: "Vendors / Companies",
+        icon: Store,
+        url: "/system/vendors",
+        roles: ["SUPER_ADMIN"],
+      },
       { title: "User Management", icon: User, url: "/system/users" },
       { title: "Roles & Permissions", icon: Layers, url: "/system/roles" },
       { title: "Delete Requests", icon: SettingsGear, url: "/system/delete-requests" },
-      { title: "Branch", icon: Building2, url: "/system/branch" },
+      {
+        title: "Branch",
+        icon: Building2,
+        url: "/system/branch",
+        roles: ["SUPER_ADMIN", "ADMIN", "VENDOR", "BRANCH_MANAGER"],
+      },
       {
         title: "Settings",
         icon: ClipboardList,

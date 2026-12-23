@@ -40,7 +40,15 @@ export interface ISidebarItem {
   }[];
 }
 
-export type TRole = "SUPER_ADMIN" | "ADMIN" | "SENDER" | "RECEIVER" | "USER";
+export type TRole =
+  | "SUPER_ADMIN"
+  | "ADMIN"
+  | "VENDOR"
+  | "BRANCH_MANAGER"
+  | "STAFF"
+  | "SENDER"
+  | "RECEIVER"
+  | "USER";
 
 type ZodIssue = {
   code: string;
@@ -75,12 +83,17 @@ export interface IUser {
   _id: string;
   name: string;
   email: string;
+  phone?: string;
+  address?: string;
   picture?: string;
   password: string;
   isDeleted: boolean;
   isActive: "ACTIVE" | "INACTIVE" | "BLOCKED";
   isVerified: boolean;
   role: TRole;
+  vendor?: string | { _id: string; name: string; slug: string; shortName?: string };
+  branch?: string | { _id: string; branchName: string; branchCode: string; status?: string };
+  branches?: Array<string | { _id: string; branchName: string; branchCode: string; status?: string }>;
   auths: IAuth[];
   createdAt: string; 
   updatedAt: string;
