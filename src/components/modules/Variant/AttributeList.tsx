@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Compass,
   Edit2,
+  ListChecks,
   Plus,
   Search,
+  Shirt,
+  Star,
   Tag,
   Trash2,
   X,
@@ -13,28 +16,74 @@ import { toast } from "sonner";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   IVariantApiItem,
+  TVariantType,
   useCreateVariantMutation,
   useGetAllVariantsQuery,
   useRemoveVariantMutation,
   useUpdateVariantMutation,
 } from "@/redux/features/variant/variant.api";
+import { IVendorItem, useGetAllVendorsQuery } from "@/redux/features/vendor/vendor.api";
 import { IApiError } from "@/types";
+import { getActiveTenant, TENANT_CHANGED_EVENT } from "@/utils/tenantContext";
 
 const getErrorMessage = (err: unknown, fallback: string) =>
   (err as IApiError)?.data?.message || fallback;
 
+const TAB_META: Record<
+  TVariantType,
+  { label: string; singular: string; placeholderName: string; placeholderOpts: string }
+> = {
+  Attribute: {
+    label: "Variant Attributes",
+    singular: "Attribute",
+    placeholderName: "e.g. Color / Apparel Size / Shoe Size",
+    placeholderOpts: "e.g. S, M, L, XL",
+  },
+  Unit: {
+    label: "Measurement Units",
+    singular: "Unit",
+    placeholderName: "e.g. Kilogram / Piece",
+    placeholderOpts: "e.g. 250g, 500g, 1kg",
+  },
+  Specification: {
+    label: "Product Specifications",
+    singular: "Specification",
+    placeholderName: "e.g. T-Shirt Fabric & Fit Specs",
+    placeholderOpts: "Fabric: 100% Cotton (220+ GSM), Fitting: Oversized Drop Shoulder",
+  },
+  FabricCare: {
+    label: "Fabric & Care",
+    singular: "Care Instruction",
+    placeholderName: "e.g. Heavyweight Cotton Care",
+    placeholderOpts: "Machine wash cold inside out, Do not bleach, Line dry in shade",
+  },
+};
+
 export default function AttributeList() {
-  const { currentUser, isSuperAdmin, isVendorOwner, can } = usePermissions();
+  const { currentUser, isSuperAdmin, isVendorOwner, vendorId: myVendorId, can } =
+    usePermissions();
   const canCreate = isSuperAdmin || isVendorOwner || can("Product Management", "create");
   const canEdit = isSuperAdmin || isVendorOwner || can("Product Management", "edit");
   const canDelete = isSuperAdmin || isVendorOwner || can("Product Management", "delete");
 
-  const [activeTab, setActiveTab] = useState<"Attribute" | "Unit">("Attribute");
+  const [tenantState, setTenantState] = useState(() => getActiveTenant());
+  useEffect(() => {
+    const syncTenant = () => setTenantState(getActiveTenant());
+    window.addEventListener(TENANT_CHANGED_EVENT, syncTenant);
+    return () => window.removeEventListener(TENANT_CHANGED_EVENT, syncTenant);
+  }, []);
+
+  const [activeTab, setActiveTab] = useState<TVariantType>("Attribute");
   const [searchQuery, setSearchQuery] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
 
   const { data: variantsRes, isLoading } = useGetAllVariantsQuery(
-    { limit: "200" },
+    { limit: "300" },
     { skip: !currentUser?.email }
+  );
+  const { data: vendorsRes } = useGetAllVendorsQuery(
+    { limit: "100" },
+    { skip: !isSuperAdmin }
   );
 
   const [createVariant, { isLoading: isCreating }] = useCreateVariantMutation();
@@ -46,20 +95,26 @@ export default function AttributeList() {
     return Array.isArray(raw) ? raw : [];
   }, [variantsRes]);
 
-  const attributesCount = useMemo(
-    () => allItems.filter((i) => i.type !== "Unit").length,
-    [allItems]
-  );
-  const unitsCount = useMemo(
-    () => allItems.filter((i) => i.type === "Unit").length,
-    [allItems]
-  );
+  const vendors: IVendorItem[] = useMemo(() => {
+    const raw = (vendorsRes as { data?: IVendorItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [vendorsRes]);
+
+  const counts = useMemo(() => {
+    return {
+      Attribute: allItems.filter((i) => !i.type || i.type === "Attribute").length,
+      Unit: allItems.filter((i) => i.type === "Unit").length,
+      Specification: allItems.filter((i) => i.type === "Specification").length,
+      FabricCare: allItems.filter((i) => i.type === "FabricCare").length,
+    };
+  }, [allItems]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return allItems.filter((item) => {
-      const itemType = item.type || "Attribute";
+      const itemType: TVariantType = item.type || "Attribute";
       if (itemType !== activeTab) return false;
+      if (favoritesOnly && !item.isFavorite) return false;
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
@@ -67,14 +122,24 @@ export default function AttributeList() {
         (item.options || []).some((o) => o.toLowerCase().includes(q))
       );
     });
-  }, [allItems, activeTab, searchQuery]);
+  }, [allItems, activeTab, favoritesOnly, searchQuery]);
 
   // Form state
   const [editingItem, setEditingItem] = useState<IVariantApiItem | null>(null);
   const [name, setName] = useState("");
   const [shortName, setShortName] = useState("");
   const [optionsInput, setOptionsInput] = useState("");
+  const [isFavorite, setIsFavorite] = useState(true);
   const [status, setStatus] = useState<"Active" | "Inactive">("Active");
+  const [selectedVendorId, setSelectedVendorId] = useState("");
+
+  useEffect(() => {
+    if (!editingItem) {
+      setSelectedVendorId(
+        (prev) => prev || tenantState.vendorId || myVendorId || vendors[0]?._id || ""
+      );
+    }
+  }, [editingItem, tenantState.vendorId, myVendorId, vendors]);
 
   // Options Modal state
   const [optionModalItem, setOptionModalItem] = useState<IVariantApiItem | null>(null);
@@ -88,13 +153,14 @@ export default function AttributeList() {
     setName("");
     setShortName("");
     setOptionsInput("");
+    setIsFavorite(true);
     setStatus("Active");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error(`Please enter a ${activeTab.toLowerCase()} name.`);
+      toast.error(`Please enter a ${TAB_META[activeTab].singular.toLowerCase()} name.`);
       return;
     }
 
@@ -111,24 +177,47 @@ export default function AttributeList() {
             name: name.trim(),
             type: activeTab,
             shortName: activeTab === "Unit" ? shortName.trim() || undefined : undefined,
-            ...(optionsInput.trim() ? { options: parsedOptions } : {}),
+            options: parsedOptions,
+            isFavorite,
             status,
           },
         }).unwrap();
-        toast.success(`${activeTab} "${name.trim()}" updated successfully`);
+        toast.success(`${TAB_META[activeTab].singular} "${name.trim()}" updated`);
       } else {
         await createVariant({
           name: name.trim(),
           type: activeTab,
           shortName: activeTab === "Unit" ? shortName.trim() || undefined : undefined,
           options: parsedOptions,
+          isFavorite,
           status,
+          ...(isSuperAdmin && (selectedVendorId || tenantState.vendorId)
+            ? { vendor: selectedVendorId || tenantState.vendorId }
+            : {}),
         }).unwrap();
-        toast.success(`${activeTab} "${name.trim()}" created successfully`);
+        toast.success(`${TAB_META[activeTab].singular} "${name.trim()}" created`);
       }
       resetForm();
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, `Failed to save ${activeTab.toLowerCase()}.`));
+      toast.error(getErrorMessage(err, `Failed to save item.`));
+    }
+  };
+
+  const handleToggleFavorite = async (item: IVariantApiItem) => {
+    if (!canEdit) return;
+    const nextFav = !item.isFavorite;
+    try {
+      await updateVariant({
+        variantId: item._id,
+        variantInfo: { isFavorite: nextFav },
+      }).unwrap();
+      toast.success(
+        nextFav
+          ? `Starred "${item.name}" to show in Create Product`
+          : `Removed "${item.name}" from Create Product favorites`
+      );
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to update favorite status."));
     }
   };
 
@@ -176,7 +265,7 @@ export default function AttributeList() {
     if (!deleteTarget) return;
     try {
       await removeVariant(deleteTarget._id).unwrap();
-      toast.success(`${deleteTarget.type || "Attribute"} "${deleteTarget.name}" deleted`);
+      toast.success(`"${deleteTarget.name}" deleted`);
       if (editingItem?._id === deleteTarget._id) resetForm();
       setDeleteTarget(null);
     } catch (err: unknown) {
@@ -184,69 +273,60 @@ export default function AttributeList() {
     }
   };
 
+  const currentMeta = TAB_META[activeTab];
+
   return (
     <div className="w-full space-y-6 pb-12">
       {/* Header */}
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-[#0c6760] dark:text-teal-400 tracking-tight">
-          Variants & Units
+          Variants, Units & Product Presets
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Manage product variant attributes (Size, Color, Material) and measurement units (Piece, Kg, Liter) per vendor/branch.
+          Manage Variant Attributes, Measurement Units, Specifications, and Fabric & Care presets. Star (⭐) items to show them automatically in Create Product.
         </p>
       </div>
 
       {/* Tabs */}
-      <div className="bg-white dark:bg-[#181b24] p-3 rounded-md border border-slate-200/80 dark:border-slate-800/80 shadow-xs flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("Attribute");
-            resetForm();
-          }}
-          className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === "Attribute"
-              ? "bg-[#0c6760]/10 dark:bg-[#0c6760]/20 text-[#0c6760] dark:text-teal-400 border border-[#0c6760]/30"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-800"
-          }`}
-        >
-          <Tag className="w-4 h-4" />
-          <span>Variant Attributes</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              activeTab === "Attribute"
-                ? "bg-[#0c6760] text-white"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-600"
-            }`}
-          >
-            {attributesCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("Unit");
-            resetForm();
-          }}
-          className={`flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === "Unit"
-              ? "bg-[#0c6760]/10 dark:bg-[#0c6760]/20 text-[#0c6760] dark:text-teal-400 border border-[#0c6760]/30"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-800"
-          }`}
-        >
-          <Compass className="w-4 h-4" />
-          <span>Measurement Units</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              activeTab === "Unit"
-                ? "bg-[#0c6760] text-white"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-600"
-            }`}
-          >
-            {unitsCount}
-          </span>
-        </button>
+      <div className="bg-white dark:bg-[#181b24] p-3 rounded-md border border-slate-200/80 dark:border-slate-800/80 shadow-xs flex flex-wrap items-center gap-2.5">
+        {(
+          [
+            { key: "Attribute", icon: Tag },
+            { key: "Unit", icon: Compass },
+            { key: "Specification", icon: ListChecks },
+            { key: "FabricCare", icon: Shirt },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.key);
+                resetForm();
+              }}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                active
+                  ? "bg-[#0c6760]/10 dark:bg-[#0c6760]/20 text-[#0c6760] dark:text-teal-400 border border-[#0c6760]/30"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{TAB_META[tab.key].label}</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  active
+                    ? "bg-[#0c6760] text-white"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                {counts[tab.key]}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 2-Column Layout */}
@@ -256,29 +336,45 @@ export default function AttributeList() {
           <div className="bg-white dark:bg-[#181b24] border border-slate-200/80 dark:border-slate-800/80 rounded-md p-6 shadow-xs space-y-5">
             <div className="flex items-center justify-between pb-1 border-b border-slate-100 dark:border-slate-800/60">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                {editingItem
-                  ? `Edit ${activeTab}`
-                  : `Create ${activeTab}`}
+                {editingItem ? `Edit ${currentMeta.singular}` : `Create ${currentMeta.singular}`}
               </h2>
               <span className="px-3 py-0.5 rounded-full text-xs font-medium border border-[#0c6760]/30 text-[#0c6760] dark:text-teal-400 bg-[#0c6760]/5">
-                {activeTab}
+                {currentMeta.singular}
               </span>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              {!editingItem && isSuperAdmin && !tenantState.vendorId && vendors.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Company / Vendor <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={selectedVendorId}
+                    onChange={(e) => setSelectedVendorId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c] text-xs"
+                  >
+                    <option value="">Select company...</option>
+                    {vendors.map((v) => (
+                      <option key={v._id} value={v._id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  {activeTab === "Unit" ? "Unit Name" : "Attribute Name"}{" "}
-                  <span className="text-rose-500">*</span>
+                  {currentMeta.singular} Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder={
-                    activeTab === "Unit" ? "e.g. Kilogram / Piece" : "e.g. Color / Size"
-                  }
+                  placeholder={currentMeta.placeholderName}
                   className="w-full px-3.5 py-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c] text-xs"
                 />
               </div>
@@ -302,18 +398,36 @@ export default function AttributeList() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   {activeTab === "Unit"
                     ? "Pack / Sub-unit Values (comma separated)"
+                    : activeTab === "Specification" || activeTab === "FabricCare"
+                    ? "Preset Lines / Items (comma separated)"
                     : "Options (comma separated)"}
                 </label>
-                <input
-                  type="text"
+                <textarea
+                  rows={activeTab === "Specification" || activeTab === "FabricCare" ? 3 : 2}
                   value={optionsInput}
                   onChange={(e) => setOptionsInput(e.target.value)}
-                  placeholder={
-                    activeTab === "Unit" ? "e.g. 250g, 500g, 1kg" : "e.g. S, M, L, XL"
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c] text-xs"
+                  placeholder={currentMeta.placeholderOpts}
+                  className="w-full px-3.5 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c] text-xs resize-none"
                 />
               </div>
+
+              {/* Star / Favorite Toggle */}
+              <label className="flex items-center gap-2.5 p-2.5 rounded-md border border-amber-200/70 dark:border-amber-800/40 bg-amber-50/40 dark:bg-amber-950/20 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={isFavorite}
+                  onChange={(e) => setIsFavorite(e.target.checked)}
+                  className="rounded text-amber-500"
+                />
+                <Star
+                  className={`w-4 h-4 ${
+                    isFavorite ? "fill-amber-400 text-amber-500" : "text-slate-400"
+                  }`}
+                />
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  Star favorite (Show in Create Product)
+                </span>
+              </label>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -339,8 +453,8 @@ export default function AttributeList() {
                     {isCreating || isUpdating
                       ? "Saving..."
                       : editingItem
-                      ? `Update ${activeTab}`
-                      : `Save ${activeTab}`}
+                      ? `Update ${currentMeta.singular}`
+                      : `Save ${currentMeta.singular}`}
                   </button>
                   {editingItem && (
                     <button
@@ -362,21 +476,37 @@ export default function AttributeList() {
           <div className="bg-white dark:bg-[#181b24] border border-slate-200/80 dark:border-slate-800/80 rounded-md shadow-xs overflow-hidden">
             <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/60">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Manage {activeTab === "Unit" ? "Units" : "Attributes"}
+                Manage {currentMeta.label}
               </h2>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setFavoritesOnly(!favoritesOnly)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition cursor-pointer ${
+                    favoritesOnly
+                      ? "bg-amber-50 border-amber-300 text-amber-700 dark:bg-amber-950/40 dark:border-amber-700 dark:text-amber-300"
+                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      favoritesOnly ? "fill-amber-400 text-amber-500" : ""
+                    }`}
+                  />
+                  Starred
+                </button>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={`Search ${activeTab.toLowerCase()}s...`}
+                    placeholder={`Search ${currentMeta.label.toLowerCase()}...`}
                     className="pl-8 pr-3 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12141c]"
                   />
                 </div>
                 <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#0c6760]/10 text-[#0c6760] dark:text-teal-400 border border-[#0c6760]/30">
-                  {filteredItems.length} {activeTab === "Unit" ? "Units" : "Attributes"}
+                  {filteredItems.length} items
                 </span>
               </div>
             </div>
@@ -385,10 +515,10 @@ export default function AttributeList() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 text-slate-700 dark:text-slate-300 font-bold">
-                    <th className="py-3.5 px-4 w-12 text-slate-400">#</th>
+                    <th className="py-3.5 px-4 w-12 text-center">Star</th>
                     <th className="py-3.5 px-4">Name</th>
                     {activeTab === "Unit" && <th className="py-3.5 px-4">Short Name</th>}
-                    <th className="py-3.5 px-4">Options</th>
+                    <th className="py-3.5 px-4">Options / Presets</th>
                     <th className="py-3.5 px-4">Status</th>
                     <th className="py-3.5 px-4 text-center">Action</th>
                   </tr>
@@ -409,11 +539,11 @@ export default function AttributeList() {
                         colSpan={activeTab === "Unit" ? 6 : 5}
                         className="py-12 text-center text-slate-400"
                       >
-                        No {activeTab.toLowerCase()}s found. Create one on the left.
+                        No items found. Create one on the left.
                       </td>
                     </tr>
                   ) : (
-                    filteredItems.map((item, idx) => {
+                    filteredItems.map((item) => {
                       const opts = item.options || [];
                       const visibleOptions = opts.slice(0, 3);
                       const remainingCount = opts.length - 3;
@@ -423,7 +553,26 @@ export default function AttributeList() {
                           key={item._id}
                           className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                         >
-                          <td className="py-4 px-4 text-slate-400 font-medium">{idx + 1}</td>
+                          <td className="py-4 px-4 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFavorite(item)}
+                              title={
+                                item.isFavorite
+                                  ? "Starred for Create Product (click to unstar)"
+                                  : "Click to star for Create Product"
+                              }
+                              className="p-1.5 rounded-full hover:bg-amber-50 dark:hover:bg-amber-950/30 transition cursor-pointer"
+                            >
+                              <Star
+                                className={`w-4 h-4 ${
+                                  item.isFavorite
+                                    ? "fill-amber-400 text-amber-500"
+                                    : "text-slate-300 dark:text-slate-600"
+                                }`}
+                              />
+                            </button>
+                          </td>
                           <td className="py-4 px-4 font-bold text-slate-900 dark:text-white">
                             {item.name}
                           </td>
@@ -437,7 +586,8 @@ export default function AttributeList() {
                               {visibleOptions.map((opt, oIdx) => (
                                 <span
                                   key={oIdx}
-                                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60"
+                                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60 max-w-[220px] truncate"
+                                  title={opt}
                                 >
                                   {opt}
                                 </span>
@@ -485,6 +635,7 @@ export default function AttributeList() {
                                       setName(item.name);
                                       setShortName(item.shortName || "");
                                       setOptionsInput((item.options || []).join(", "));
+                                      setIsFavorite(Boolean(item.isFavorite));
                                       setStatus(item.status || "Active");
                                     }}
                                     className="w-8 h-8 rounded-full bg-[#0c6760]/10 hover:bg-[#0c6760]/20 text-[#0c6760] dark:text-teal-400 flex items-center justify-center cursor-pointer"

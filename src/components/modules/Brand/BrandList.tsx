@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowUpDown,
@@ -23,21 +23,35 @@ import {
   useRemoveBrandMutation,
   useUpdateBrandMutation,
 } from "@/redux/features/brand/brand.api";
+import { IVendorItem, useGetAllVendorsQuery } from "@/redux/features/vendor/vendor.api";
 import { IApiError } from "@/types";
+import { getActiveTenant, TENANT_CHANGED_EVENT } from "@/utils/tenantContext";
 
 const getErrorMessage = (err: unknown, fallback: string) =>
   (err as IApiError)?.data?.message || fallback;
 
 export default function BrandList() {
-  const { currentUser, isSuperAdmin, isVendorOwner, can } = usePermissions();
+  const { currentUser, isSuperAdmin, isVendorOwner, vendorId: myVendorId, can } =
+    usePermissions();
   const canCreate = isSuperAdmin || isVendorOwner || can("Product Management", "create");
   const canEdit = isSuperAdmin || isVendorOwner || can("Product Management", "edit");
   const canDelete = isSuperAdmin || isVendorOwner || can("Product Management", "delete");
   const canExport = isSuperAdmin || isVendorOwner || can("Product Management", "export");
 
+  const [tenantState, setTenantState] = useState(() => getActiveTenant());
+  useEffect(() => {
+    const syncTenant = () => setTenantState(getActiveTenant());
+    window.addEventListener(TENANT_CHANGED_EVENT, syncTenant);
+    return () => window.removeEventListener(TENANT_CHANGED_EVENT, syncTenant);
+  }, []);
+
   const { data: brandsRes, isLoading } = useGetAllBrandsQuery(
     { limit: "200" },
     { skip: !currentUser?.email }
+  );
+  const { data: vendorsRes } = useGetAllVendorsQuery(
+    { limit: "100" },
+    { skip: !isSuperAdmin }
   );
 
   const [createBrand, { isLoading: isCreating }] = useCreateBrandMutation();
@@ -66,7 +80,21 @@ export default function BrandList() {
   const [brandStatus, setBrandStatus] = useState<"Active" | "Inactive">("Active");
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [selectedVendorId, setSelectedVendorId] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const vendors: IVendorItem[] = useMemo(() => {
+    const raw = (vendorsRes as { data?: IVendorItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [vendorsRes]);
+
+  useEffect(() => {
+    if (!editingBrand) {
+      setSelectedVendorId(
+        (prev) => prev || tenantState.vendorId || myVendorId || vendors[0]?._id || ""
+      );
+    }
+  }, [editingBrand, tenantState.vendorId, myVendorId, vendors]);
 
   const [deleteTarget, setDeleteTarget] = useState<IBrandApiItem | null>(null);
 
@@ -124,6 +152,9 @@ export default function BrandList() {
       status: brandStatus,
       ...(brandWebsite.trim() ? { website: brandWebsite.trim() } : {}),
       ...(brandDescription.trim() ? { description: brandDescription.trim() } : {}),
+      ...(!editingBrand && isSuperAdmin && (selectedVendorId || tenantState.vendorId)
+        ? { vendor: selectedVendorId || tenantState.vendorId }
+        : {}),
     };
 
     const formData = new FormData();
@@ -490,6 +521,27 @@ export default function BrandList() {
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {!editingBrand && isSuperAdmin && !tenantState.vendorId && vendors.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">
+                    Company / Vendor <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={selectedVendorId}
+                    onChange={(e) => setSelectedVendorId(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="">Select company...</option>
+                    {vendors.map((v) => (
+                      <option key={v._id} value={v._id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
                   Brand Name <span className="text-rose-500">*</span>

@@ -1,12 +1,15 @@
 import { baseApi } from "@/redux/baseApi";
 
+export type TVariantType = "Attribute" | "Unit" | "Specification" | "FabricCare";
+
 export interface IVariantApiItem {
   _id: string;
   name: string;
   slug: string;
-  type: "Attribute" | "Unit";
+  type: TVariantType;
   shortName?: string;
   options: string[];
+  isFavorite?: boolean;
   status: "Active" | "Inactive";
   vendor?: string | { _id: string; name: string; slug: string; shortName?: string };
   branch?: string | { _id: string; branchName: string; branchCode: string };
@@ -16,9 +19,10 @@ export interface IVariantApiItem {
 
 export interface ICreateVariantPayload {
   name: string;
-  type?: "Attribute" | "Unit";
+  type?: TVariantType;
   shortName?: string;
   options?: string[];
+  isFavorite?: boolean;
   status?: "Active" | "Inactive";
   vendor?: string;
   branch?: string;

@@ -27,16 +27,26 @@ import {
   useUpdateCategoryMutation,
   useUpdateSubcategoryMutation,
 } from "@/redux/features/category/category.api";
+import { IVendorItem, useGetAllVendorsQuery } from "@/redux/features/vendor/vendor.api";
 import { IApiError } from "@/types";
+import { getActiveTenant, TENANT_CHANGED_EVENT } from "@/utils/tenantContext";
 
 const getErrorMessage = (err: unknown, fallback: string) =>
   (err as IApiError)?.data?.message || fallback;
 
 export default function CategoryList() {
-  const { currentUser, isSuperAdmin, isVendorOwner, can } = usePermissions();
+  const { currentUser, isSuperAdmin, isVendorOwner, vendorId: myVendorId, can } =
+    usePermissions();
   const canCreate = isSuperAdmin || isVendorOwner || can("Category Management", "create");
   const canEdit = isSuperAdmin || isVendorOwner || can("Category Management", "edit");
   const canDelete = isSuperAdmin || isVendorOwner || can("Category Management", "delete");
+
+  const [tenantState, setTenantState] = useState(() => getActiveTenant());
+  useEffect(() => {
+    const syncTenant = () => setTenantState(getActiveTenant());
+    window.addEventListener(TENANT_CHANGED_EVENT, syncTenant);
+    return () => window.removeEventListener(TENANT_CHANGED_EVENT, syncTenant);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<"categories" | "subcategories">("categories");
   const [catSearch, setCatSearch] = useState("");
@@ -51,6 +61,10 @@ export default function CategoryList() {
   const { data: subcategoriesRes, isLoading: isLoadingSubs } = useGetAllSubcategoriesQuery(
     { limit: "300" },
     { skip: !currentUser?.email }
+  );
+  const { data: vendorsRes } = useGetAllVendorsQuery(
+    { limit: "100" },
+    { skip: !isSuperAdmin }
   );
 
   // Mutations
@@ -82,7 +96,21 @@ export default function CategoryList() {
   const [catMetaTitle, setCatMetaTitle] = useState("");
   const [catMetaKeywords, setCatMetaKeywords] = useState("");
   const [catMetaDescription, setCatMetaDescription] = useState("");
+  const [selectedVendorId, setSelectedVendorId] = useState("");
   const catFileRef = useRef<HTMLInputElement>(null);
+
+  const vendors: IVendorItem[] = useMemo(() => {
+    const raw = (vendorsRes as { data?: IVendorItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [vendorsRes]);
+
+  useEffect(() => {
+    if (!editingCategory) {
+      setSelectedVendorId(
+        (prev) => prev || tenantState.vendorId || myVendorId || vendors[0]?._id || ""
+      );
+    }
+  }, [editingCategory, tenantState.vendorId, myVendorId, vendors]);
 
   // Subcategory Form State
   const [editingSubcategory, setEditingSubcategory] = useState<ISubcategoryApiItem | null>(null);
@@ -186,6 +214,9 @@ export default function CategoryList() {
       ...(catMetaTitle.trim() ? { metaTitle: catMetaTitle.trim() } : {}),
       ...(catMetaDescription.trim() ? { metaDescription: catMetaDescription.trim() } : {}),
       ...(keywordsArray.length > 0 ? { metaKeywords: keywordsArray } : {}),
+      ...(!editingCategory && isSuperAdmin && (selectedVendorId || tenantState.vendorId)
+        ? { vendor: selectedVendorId || tenantState.vendorId }
+        : {}),
     };
 
     const formData = new FormData();
@@ -398,6 +429,27 @@ export default function CategoryList() {
               </div>
 
               <form onSubmit={handleCategorySubmit} className="space-y-4">
+                {!editingCategory && isSuperAdmin && !tenantState.vendorId && vendors.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Company / Vendor <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      required
+                      value={selectedVendorId}
+                      onChange={(e) => setSelectedVendorId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c] text-slate-900 dark:text-white text-xs"
+                    >
+                      <option value="">Select company...</option>
+                      {vendors.map((v) => (
+                        <option key={v._id} value={v._id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Category Name <span className="text-rose-500">*</span>
