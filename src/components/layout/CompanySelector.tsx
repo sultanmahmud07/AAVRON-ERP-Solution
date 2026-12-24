@@ -135,7 +135,19 @@ export const CompanySelector: React.FC = () => {
     setActiveTenant(next);
     setActiveTenantState(next);
     dispatch(
-      baseApi.util.invalidateTags(["PRODUCT", "CATEGORY", "BRANCH", "USER"])
+      baseApi.util.invalidateTags([
+        "PRODUCT",
+        "CATEGORY",
+        "SUBCATEGORY",
+        "BRAND",
+        "VARIANT",
+        "SUPPLIER",
+        "WAREHOUSE",
+        "BRANCH",
+        "USER",
+        "ROLE",
+        "CUSTOMER",
+      ])
     );
     setIsOpen(false);
     toast.success(message);

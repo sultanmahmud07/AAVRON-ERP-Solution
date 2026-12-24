@@ -1,369 +1,343 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
-  Printer,
-  Download,
-  Plus,
-  Search,
-  Filter,
+  AlertCircle,
   ArrowUpDown,
-  RotateCw,
-  MoreVertical,
-  Edit2,
-  Trash2,
-  X,
+  Building2,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
-  Laptop,
-  Headphones,
-  Footprints,
-  Watch,
-  Store,
-  Wrench,
-  ShoppingBag,
-  Smartphone,
-  Armchair,
-  Building2,
-  Columns3,
+  Download,
+  Edit2,
+  Filter,
+  ImagePlus,
+  Mail,
+  MapPin,
+  MoreVertical,
+  Phone,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  Truck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { usePermissions } from "@/hooks/usePermissions";
+import { IBranchApiItem, useGetAllBranchesQuery } from "@/redux/features/branch/branch.api";
 import {
-  getStoredSuppliers,
-  addStoredSupplier,
-  updateStoredSupplier,
-  deleteStoredSupplier,
-  SupplierItem,
-} from "./supplierStorage";
+  ISupplierApiItem,
+  useCreateSupplierMutation,
+  useGetAllSuppliersQuery,
+  useRemoveSupplierMutation,
+  useUpdateSupplierMutation,
+} from "@/redux/features/supplier/supplier.api";
+import { IVendorItem, useGetAllVendorsQuery } from "@/redux/features/vendor/vendor.api";
+import { IApiError } from "@/types";
+
+const getErrorMessage = (err: unknown, fallback: string) =>
+  (err as IApiError)?.data?.message || fallback;
 
 const COUNTRIES = [
+  "Bangladesh",
   "USA",
   "Germany",
   "Japan",
-  "Austria",
-  "Turkey",
-  "Mexico",
-  "France",
-  "Greece",
-  "Italy",
   "China",
   "United Kingdom",
+  "India",
+  "Turkey",
   "Canada",
   "Australia",
 ];
 
 export default function SupplierList() {
-  const [suppliers, setSuppliers] = useState<SupplierItem[]>([]);
+  const { currentUser, isSuperAdmin, isVendorOwner, vendorId: myVendorId, can } =
+    usePermissions();
+  const canCreate = isSuperAdmin || isVendorOwner || can("Purchase & Suppliers", "create");
+  const canEdit = isSuperAdmin || isVendorOwner || can("Purchase & Suppliers", "edit");
+  const canDelete = isSuperAdmin || isVendorOwner || can("Purchase & Suppliers", "delete");
+  const canExport = isSuperAdmin || isVendorOwner || can("Purchase & Suppliers", "export");
 
-  // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [countryFilter, setCountryFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [countryFilter, setCountryFilter] = useState("all");
+  const [vendorFilter, setVendorFilter] = useState("all");
   const [showFilterBar, setShowFilterBar] = useState(false);
-  const [sortBy, setSortBy] = useState<"default" | "name-asc" | "name-desc" | "country-asc">("default");
-
-  // Dropdown states
+  const [sortBy, setSortBy] = useState<"default" | "name-asc" | "name-desc" | "country-asc">(
+    "default"
+  );
   const [isSortOpen, setIsSortOpen] = useState(false);
-  const [isExportOpen, setIsExportOpen] = useState(false);
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
 
-  // Pagination
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Modal State for Add / Edit
+  const { data: suppliersRes, isLoading } = useGetAllSuppliersQuery(
+    {
+      limit: "200",
+      ...(isSuperAdmin && vendorFilter !== "all" ? { vendor: vendorFilter } : {}),
+    },
+    { skip: !currentUser?.email }
+  );
+  const { data: branchesRes } = useGetAllBranchesQuery(
+    { limit: "200" },
+    { skip: !currentUser?.email }
+  );
+  const { data: vendorsRes } = useGetAllVendorsQuery(
+    { limit: "100" },
+    { skip: !isSuperAdmin }
+  );
+
+  const [createSupplier, { isLoading: isCreating }] = useCreateSupplierMutation();
+  const [updateSupplier, { isLoading: isUpdating }] = useUpdateSupplierMutation();
+  const [removeSupplier, { isLoading: isDeleting }] = useRemoveSupplierMutation();
+
+  const suppliers: ISupplierApiItem[] = useMemo(() => {
+    const raw = (suppliersRes as { data?: ISupplierApiItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [suppliersRes]);
+
+  const branches: IBranchApiItem[] = useMemo(() => {
+    const raw = (branchesRes as { data?: IBranchApiItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw.filter((b) => b.status === "Active") : [];
+  }, [branchesRes]);
+
+  const vendors: IVendorItem[] = useMemo(() => {
+    const raw = (vendorsRes as { data?: IVendorItem[] } | undefined)?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [vendorsRes]);
+
+  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingSupplier, setEditingSupplier] = useState<SupplierItem | null>(null);
+  const [editingSupplier, setEditingSupplier] = useState<ISupplierApiItem | null>(null);
+  const [formVendorId, setFormVendorId] = useState("");
+  const [formBranchId, setFormBranchId] = useState("");
   const [supplierName, setSupplierName] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
-  const [supplierCountry, setSupplierCountry] = useState("USA");
+  const [supplierCountry, setSupplierCountry] = useState("Bangladesh");
+  const [supplierCity, setSupplierCity] = useState("");
+  const [supplierAddress, setSupplierAddress] = useState("");
   const [supplierStatus, setSupplierStatus] = useState<"Active" | "Inactive">("Active");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Delete confirmation
-  const [deleteTarget, setDeleteTarget] = useState<SupplierItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ISupplierApiItem | null>(null);
 
-  const actionMenuRef = useRef<HTMLDivElement>(null);
-
-  // Load suppliers
-  const loadSuppliers = () => {
-    setSuppliers(getStoredSuppliers());
-  };
-
-  useEffect(() => {
-    loadSuppliers();
-    const handleUpdate = () => loadSuppliers();
-    window.addEventListener("nexora_suppliers_updated", handleUpdate);
-    return () => window.removeEventListener("nexora_suppliers_updated", handleUpdate);
-  }, []);
-
-  // Close menus when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
-        setActiveActionId(null);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Handlers
-  const handleOpenAddModal = () => {
+  const resetForm = () => {
     setEditingSupplier(null);
+    setFormVendorId(myVendorId || vendors[0]?._id || "");
+    setFormBranchId("");
     setSupplierName("");
+    setCompanyName("");
     setSupplierEmail("");
     setSupplierPhone("");
-    setSupplierCountry("USA");
+    setSupplierCountry("Bangladesh");
+    setSupplierCity("");
+    setSupplierAddress("");
     setSupplierStatus("Active");
+    setLogoFile(null);
+    setLogoPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleOpenAddModal = () => {
+    resetForm();
     setIsModalOpen(true);
   };
 
-  const handleOpenEditModal = (sup: SupplierItem) => {
+  const handleOpenEditModal = (sup: ISupplierApiItem) => {
     setEditingSupplier(sup);
+    setFormVendorId(typeof sup.vendor === "object" ? sup.vendor?._id || "" : sup.vendor || "");
+    setFormBranchId(typeof sup.branch === "object" ? sup.branch?._id || "" : sup.branch || "");
     setSupplierName(sup.name);
-    setSupplierEmail(sup.email);
-    setSupplierPhone(sup.phone);
-    setSupplierCountry(sup.country);
-    setSupplierStatus(sup.status);
+    setCompanyName(sup.companyName || "");
+    setSupplierEmail(sup.email || "");
+    setSupplierPhone(sup.phone || "");
+    setSupplierCountry(sup.country || "Bangladesh");
+    setSupplierCity(sup.city || "");
+    setSupplierAddress(sup.address || "");
+    setSupplierStatus(sup.status || "Active");
+    setLogoFile(null);
+    setLogoPreview(sup.logo || null);
     setActiveActionId(null);
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select a valid image file for the supplier logo.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Supplier logo size must be 5MB or less.");
+      return;
+    }
+    setLogoFile(file);
+    setLogoPreview(URL.createObjectURL(file));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierName.trim()) {
-      toast.error("Please enter supplier name");
-      return;
-    }
-    if (!supplierEmail.trim()) {
-      toast.error("Please enter email address");
+      toast.error("Supplier name is required.");
       return;
     }
 
-    if (editingSupplier) {
-      updateStoredSupplier(editingSupplier.id, {
-        name: supplierName.trim(),
-        email: supplierEmail.trim(),
-        phone: supplierPhone.trim(),
-        country: supplierCountry,
-        status: supplierStatus,
-      });
-      toast.success(`Supplier "${supplierName}" updated successfully`);
-    } else {
-      addStoredSupplier(
-        supplierName.trim(),
-        supplierEmail.trim(),
-        supplierPhone.trim(),
-        supplierCountry,
-        supplierStatus
-      );
-      toast.success(`Supplier "${supplierName}" added successfully`);
+    const payloadObj = {
+      ...(isSuperAdmin && !editingSupplier && formVendorId ? { vendor: formVendorId } : {}),
+      ...(formBranchId ? { branch: formBranchId } : {}),
+      name: supplierName.trim(),
+      ...(companyName.trim() ? { companyName: companyName.trim() } : {}),
+      ...(supplierEmail.trim() ? { email: supplierEmail.trim() } : {}),
+      ...(supplierPhone.trim() ? { phone: supplierPhone.trim() } : {}),
+      country: supplierCountry,
+      ...(supplierCity.trim() ? { city: supplierCity.trim() } : {}),
+      ...(supplierAddress.trim() ? { address: supplierAddress.trim() } : {}),
+      status: supplierStatus,
+    };
+
+    const formData = new FormData();
+    formData.append("data", JSON.stringify(payloadObj));
+    if (logoFile) {
+      formData.append("file", logoFile);
     }
 
-    setIsModalOpen(false);
-    setEditingSupplier(null);
-    loadSuppliers();
+    try {
+      if (editingSupplier) {
+        await updateSupplier({
+          supplierId: editingSupplier._id,
+          supplierInfo: formData,
+        }).unwrap();
+        toast.success(`Supplier "${supplierName.trim()}" updated!`);
+      } else {
+        await createSupplier(formData).unwrap();
+        toast.success(`Supplier "${supplierName.trim()}" created!`);
+      }
+      setIsModalOpen(false);
+      resetForm();
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to save supplier."));
+    }
   };
 
-  const confirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    deleteStoredSupplier(deleteTarget.id);
-    toast.success(`Supplier "${deleteTarget.name}" deleted successfully`);
-    setDeleteTarget(null);
-    setActiveActionId(null);
-    loadSuppliers();
+    try {
+      await removeSupplier(deleteTarget._id).unwrap();
+      toast.success(`Supplier "${deleteTarget.name}" deleted`);
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to delete supplier."));
+    }
   };
 
-  // Export
-  const handleExportCSV = () => {
-    const headers = ["ID,Supplier,Email,Phone,Country,Status,Created At"];
-    const rows = filteredSuppliers.map(
-      (s) =>
-        `"${s.id}","${s.name}","${s.email}","${s.phone}","${s.country}","${s.status}","${s.createdAt}"`
-    );
-    const blob = new Blob([[headers, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `suppliers_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setIsExportOpen(false);
-    toast.success("Suppliers exported as CSV");
-  };
+  const processedSuppliers = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    const list = suppliers.filter((s) => {
+      const matchSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.supplierCode.toLowerCase().includes(q) ||
+        (s.companyName && s.companyName.toLowerCase().includes(q)) ||
+        (s.email && s.email.toLowerCase().includes(q)) ||
+        (s.phone && s.phone.toLowerCase().includes(q));
+      if (!matchSearch) return false;
+      if (statusFilter !== "all" && s.status !== statusFilter) return false;
+      if (countryFilter !== "all" && s.country !== countryFilter) return false;
+      return true;
+    });
 
-  // Filtered & Sorted Suppliers
-  const filteredSuppliers = useMemo(() => {
-    return suppliers
-      .filter((s) => {
-        const matchesQuery =
-          s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.country.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.phone.toLowerCase().includes(searchQuery.toLowerCase());
-
-        const matchesStatus = statusFilter === "all" || s.status === statusFilter;
-        const matchesCountry = countryFilter === "all" || s.country === countryFilter;
-
-        return matchesQuery && matchesStatus && matchesCountry;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-        if (sortBy === "country-asc") return a.country.localeCompare(b.country);
-        return 0; // default initial order
-      });
+    if (sortBy === "name-asc") list.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortBy === "name-desc") list.sort((a, b) => b.name.localeCompare(a.name));
+    else if (sortBy === "country-asc")
+      list.sort((a, b) => (a.country || "").localeCompare(b.country || ""));
+    return list;
   }, [suppliers, searchQuery, statusFilter, countryFilter, sortBy]);
 
-  // Pagination calculation
-  const totalItems = filteredSuppliers.length;
+  const totalItems = processedSuppliers.length;
   const totalPages = Math.ceil(totalItems / pageSize) || 1;
   const paginatedSuppliers = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredSuppliers.slice(start, start + pageSize);
-  }, [filteredSuppliers, currentPage, pageSize]);
+    return processedSuppliers.slice(start, start + pageSize);
+  }, [processedSuppliers, currentPage, pageSize]);
 
-  // Icon renderer for each supplier
-  const renderSupplierIcon = (supplier: SupplierItem) => {
-    const type = supplier.iconType || "generic";
-    switch (type) {
-      case "monitor":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-cyan-50 dark:bg-cyan-950/40 text-cyan-500 flex items-center justify-center shrink-0 border border-cyan-100 dark:border-cyan-800/40">
-            <Laptop className="w-4 h-4" />
-          </div>
-        );
-      case "headphones":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-950/40 text-purple-500 flex items-center justify-center shrink-0 border border-purple-100 dark:border-purple-800/40">
-            <Headphones className="w-4 h-4" />
-          </div>
-        );
-      case "shoes":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-orange-500 flex items-center justify-center shrink-0 border border-orange-100 dark:border-orange-800/40">
-            <Footprints className="w-4 h-4" />
-          </div>
-        );
-      case "watch":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center shrink-0 border border-amber-100 dark:border-amber-800/40">
-            <Watch className="w-4 h-4" />
-          </div>
-        );
-      case "store":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-pink-50 dark:bg-pink-950/40 text-pink-500 flex items-center justify-center shrink-0 border border-pink-100 dark:border-pink-800/40">
-            <Store className="w-4 h-4" />
-          </div>
-        );
-      case "tools":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 flex items-center justify-center shrink-0 border border-teal-100 dark:border-teal-800/40">
-            <Wrench className="w-4 h-4" />
-          </div>
-        );
-      case "bag":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100 dark:border-emerald-800/40">
-            <ShoppingBag className="w-4 h-4" />
-          </div>
-        );
-      case "mobile":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-500 flex items-center justify-center shrink-0 border border-sky-100 dark:border-sky-800/40">
-            <Smartphone className="w-4 h-4" />
-          </div>
-        );
-      case "chair":
-        return (
-          <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center shrink-0 border border-amber-100 dark:border-amber-800/40">
-            <Armchair className="w-4 h-4" />
-          </div>
-        );
-      default:
-        return (
-          <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500 flex items-center justify-center shrink-0 border border-indigo-100 dark:border-indigo-800/40">
-            <Building2 className="w-4 h-4" />
-          </div>
-        );
-    }
+  const handleExportCSV = () => {
+    const headers = ["Code", "Name", "Company", "Email", "Phone", "Country", "Status"];
+    const rows = processedSuppliers.map((s) => [
+      s.supplierCode,
+      `"${s.name.replace(/"/g, '""')}"`,
+      `"${(s.companyName || "").replace(/"/g, '""')}"`,
+      s.email || "",
+      `"${s.phone || ""}"`,
+      s.country || "",
+      s.status,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `nexora_suppliers_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success("Suppliers exported to CSV");
   };
 
   return (
-    <div className="w-full space-y-4">
-      {/* Header matching Reference Image 1 */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div className="w-full space-y-6 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-[#0c6760] dark:text-teal-400 tracking-tight">
             Suppliers
           </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Manage vendor/branch suppliers with logo uploads stored in Cloudinary (`erp/suppliers`).
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {/* Print Button */}
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 shadow-2xs transition dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print
-          </button>
-
-          {/* Export Dropdown */}
-          <div className="relative">
+        <div className="flex items-center gap-2">
+          {canExport && (
             <button
-              onClick={() => setIsExportOpen(!isExportOpen)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 shadow-2xs transition dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              type="button"
+              onClick={handleExportCSV}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Export
-              <ChevronRight
-                className={`w-3.5 h-3.5 transform transition-transform ${isExportOpen ? "rotate-90" : ""
-                  }`}
-              />
+              <span>Export</span>
             </button>
-            {isExportOpen && (
-              <div className="absolute right-0 mt-1 w-36 bg-white dark:bg-[#181b24] rounded-md shadow-lg border border-slate-200 dark:border-slate-800 py-1 z-20">
-                <button
-                  onClick={handleExportCSV}
-                  className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70"
-                >
-                  Export as CSV
-                </button>
-                <button
-                  onClick={() => {
-                    window.print();
-                    setIsExportOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70"
-                >
-                  Export as PDF
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* + Add New Button */}
+          )}
           <button
-            onClick={handleOpenAddModal}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md shadow-2xs transition dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+            type="button"
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            Add New
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print</span>
           </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-[#0c6760] hover:bg-[#09544e] text-white shadow-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Supplier</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Table Card */}
-      <div className="bg-white dark:bg-[#181b24] rounded-md border border-slate-200/80 dark:border-slate-800/80 shadow-2xs overflow-hidden">
-        {/* Table Top Controls Bar */}
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      {/* Main Card */}
+      <div className="bg-white dark:bg-[#181b24] border border-slate-200/80 dark:border-slate-800/80 rounded-md shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
@@ -371,142 +345,91 @@ export default function SupplierList() {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Search"
-              className="w-full pl-9 pr-4 py-1.5 text-xs bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400/50"
+              placeholder="Search supplier code, name, email, phone..."
+              className="w-full pl-9 pr-8 py-2 text-sm bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
             />
           </div>
 
-          {/* Actions & Filters on right */}
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            {/* Filter Toggle */}
+          <div className="flex items-center gap-2">
+            {isSuperAdmin && (
+              <select
+                value={vendorFilter}
+                onChange={(e) => {
+                  setVendorFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="px-3 py-2 text-xs font-medium bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                <option value="all">All Vendors</option>
+                {vendors.map((v) => (
+                  <option key={v._id} value={v._id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <button
+              type="button"
               onClick={() => setShowFilterBar(!showFilterBar)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-md transition ${showFilterBar
-                  ? "bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-300"
-                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                }`}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border cursor-pointer ${
+                showFilterBar || statusFilter !== "all" || countryFilter !== "all"
+                  ? "bg-[#0c6760]/10 border-[#0c6760] text-[#0c6760]"
+                  : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+              }`}
             >
               <Filter className="w-3.5 h-3.5" />
-              Filter
+              <span>Filter</span>
             </button>
 
-            {/* Sort By Dropdown */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setIsSortOpen(!isSortOpen)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
               >
                 <ArrowUpDown className="w-3.5 h-3.5" />
-                Sort By
+                <span>Sort</span>
               </button>
               {isSortOpen && (
-                <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-[#181b24] rounded-md shadow-lg border border-slate-200 dark:border-slate-800 py-1 z-20">
-                  <button
-                    onClick={() => {
-                      setSortBy("default");
-                      setIsSortOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs ${sortBy === "default"
-                        ? "text-indigo-600 font-medium bg-indigo-50/50 dark:bg-indigo-950/30"
-                        : "text-slate-700 dark:text-slate-200"
-                      } hover:bg-slate-50 dark:hover:bg-slate-800/70`}
-                  >
-                    Default
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("name-asc");
-                      setIsSortOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs ${sortBy === "name-asc"
-                        ? "text-indigo-600 font-medium bg-indigo-50/50 dark:bg-indigo-950/30"
-                        : "text-slate-700 dark:text-slate-200"
-                      } hover:bg-slate-50 dark:hover:bg-slate-800/70`}
-                  >
-                    Name (A - Z)
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("name-desc");
-                      setIsSortOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs ${sortBy === "name-desc"
-                        ? "text-indigo-600 font-medium bg-indigo-50/50 dark:bg-indigo-950/30"
-                        : "text-slate-700 dark:text-slate-200"
-                      } hover:bg-slate-50 dark:hover:bg-slate-800/70`}
-                  >
-                    Name (Z - A)
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("country-asc");
-                      setIsSortOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs ${sortBy === "country-asc"
-                        ? "text-indigo-600 font-medium bg-indigo-50/50 dark:bg-indigo-950/30"
-                        : "text-slate-700 dark:text-slate-200"
-                      } hover:bg-slate-50 dark:hover:bg-slate-800/70`}
-                  >
-                    Country (A - Z)
-                  </button>
+                <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-30 text-xs">
+                  {[
+                    { key: "default", label: "Latest First" },
+                    { key: "name-asc", label: "Name (A-Z)" },
+                    { key: "name-desc", label: "Name (Z-A)" },
+                    { key: "country-asc", label: "Country (A-Z)" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setSortBy(opt.key as typeof sortBy);
+                        setIsSortOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-
-            {/* View/Column Toggle Icon */}
-            <button
-              title="Columns layout"
-              className="p-1.5 text-slate-500 bg-white border border-slate-200 rounded-md hover:bg-slate-50 dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Columns3 className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Refresh */}
-            <button
-              onClick={() => {
-                loadSuppliers();
-                setSearchQuery("");
-                setStatusFilter("all");
-                setCountryFilter("all");
-                setSortBy("default");
-                toast.success("Suppliers list refreshed");
-              }}
-              title="Refresh list"
-              className="p-1.5 text-slate-500 bg-white border border-slate-200 rounded-md hover:bg-slate-50 dark:bg-[#181b24] dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
 
-        {/* Filter bar collapsible */}
         {showFilterBar && (
-          <div className="p-3 bg-slate-50/70 dark:bg-[#12141c]/50 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-600 dark:text-slate-400 font-medium">Status:</span>
-              <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="px-2.5 py-1 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded text-xs text-slate-700 dark:text-slate-200"
-              >
-                <option value="all">All Status</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-slate-600 dark:text-slate-400 font-medium">Country:</span>
+          <div className="p-4 bg-slate-50/70 dark:bg-[#12141c] border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-4">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Country
+              </label>
               <select
                 value={countryFilter}
                 onChange={(e) => {
                   setCountryFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="px-2.5 py-1 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded text-xs text-slate-700 dark:text-slate-200"
+                className="px-3 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
               >
                 <option value="all">All Countries</option>
                 {COUNTRIES.map((c) => (
@@ -516,178 +439,226 @@ export default function SupplierList() {
                 ))}
               </select>
             </div>
-
-            {(statusFilter !== "all" || countryFilter !== "all") && (
-              <button
-                onClick={() => {
-                  setStatusFilter("all");
-                  setCountryFilter("all");
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Status
+              </label>
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setCurrentPage(1);
                 }}
-                className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                className="px-3 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
               >
-                Reset filters
-              </button>
-            )}
+                <option value="all">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </div>
           </div>
         )}
 
-        {/* Table Content */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-slate-600 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/40">
-                <th className="py-3 px-4 w-28">ID</th>
-                <th className="py-3 px-4">Supplier</th>
-                <th className="py-3 px-4">Email</th>
-                <th className="py-3 px-4">Phone</th>
-                <th className="py-3 px-4">Country</th>
-                <th className="py-3 px-4 w-24">Status</th>
-                <th className="py-3 px-4 w-20 text-center">Action</th>
+              <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 text-slate-700 dark:text-slate-300 font-bold">
+                <th className="py-3.5 px-4">Code</th>
+                <th className="py-3.5 px-4">Supplier</th>
+                <th className="py-3.5 px-4">Contact</th>
+                <th className="py-3.5 px-4">Location / Branch</th>
+                <th className="py-3.5 px-4">Status</th>
+                <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
-              {paginatedSuppliers.length === 0 ? (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No suppliers found. Try adjusting your search or add a new supplier.
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    Loading suppliers...
+                  </td>
+                </tr>
+              ) : paginatedSuppliers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                    No suppliers found. Click "+ Add Supplier" to create one.
                   </td>
                 </tr>
               ) : (
-                paginatedSuppliers.map((supplier) => (
-                  <tr
-                    key={supplier.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    {/* ID */}
-                    <td className="py-3.5 px-4 font-normal text-slate-500 dark:text-slate-400">
-                      {supplier.id}
-                    </td>
+                paginatedSuppliers.map((sup) => {
+                  const branchName =
+                    typeof sup.branch === "object" ? sup.branch?.branchName : undefined;
+                  const vendorName =
+                    typeof sup.vendor === "object" ? sup.vendor?.name : undefined;
 
-                    {/* Supplier Name with Icon box */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-3">
-                        {renderSupplierIcon(supplier)}
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          {supplier.name}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Email */}
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                      {supplier.email}
-                    </td>
-
-                    {/* Phone */}
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                      {supplier.phone}
-                    </td>
-
-                    {/* Country */}
-                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-200">
-                      {supplier.country}
-                    </td>
-
-                    {/* Status Badge */}
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${supplier.status === "Active"
-                            ? "bg-[#e8f8ee] text-[#16a34a] dark:bg-emerald-950/40 dark:text-emerald-400"
-                            : "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400"
-                          }`}
-                      >
-                        {supplier.status}
-                      </span>
-                    </td>
-
-                    {/* Action Column */}
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="relative inline-block text-left" ref={activeActionId === supplier.id ? actionMenuRef : undefined}>
-                        <button
-                          onClick={() =>
-                            setActiveActionId(activeActionId === supplier.id ? null : supplier.id)
-                          }
-                          className="w-7 h-7 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
-                        >
-                          <MoreVertical className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Action Menu Popup */}
-                        {activeActionId === supplier.id && (
-                          <div className="absolute right-0 mt-1 w-28 bg-white dark:bg-[#181b24] rounded-md shadow-lg border border-slate-200 dark:border-slate-800 py-1 z-30">
-                            <button
-                              onClick={() => handleOpenEditModal(supplier)}
-                              className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70"
-                            >
-                              <Edit2 className="w-3.5 h-3.5 text-blue-500" />
-                              Edit
-                            </button>
-                            <button
-                              onClick={() => {
-                                setDeleteTarget(supplier);
-                                setActiveActionId(null);
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                              Delete
-                            </button>
+                  return (
+                    <tr
+                      key={sup._id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3.5 px-4 font-mono font-semibold text-slate-500">
+                        {sup.supplierCode}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          {sup.logo ? (
+                            <img
+                              src={sup.logo}
+                              alt={sup.name}
+                              className="w-9 h-9 rounded object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                              <Truck className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div>
+                            <p className="font-bold text-slate-900 dark:text-white">
+                              {sup.name}
+                            </p>
+                            {sup.companyName && (
+                              <p className="text-[11px] text-slate-400">{sup.companyName}</p>
+                            )}
+                            {isSuperAdmin && vendorName && (
+                              <p className="text-[11px] text-teal-600 flex items-center gap-1">
+                                <Building2 className="w-3 h-3" />
+                                {vendorName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 space-y-0.5">
+                        {sup.email && (
+                          <div className="flex items-center gap-1.5">
+                            <Mail className="w-3 h-3 text-slate-400" />
+                            <span>{sup.email}</span>
                           </div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        {sup.phone && (
+                          <div className="flex items-center gap-1.5">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span className="font-mono">{sup.phone}</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
+                        <div className="flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          <span>
+                            {sup.city ? `${sup.city}, ` : ""}
+                            {sup.country || "Bangladesh"}
+                          </span>
+                        </div>
+                        {branchName && (
+                          <p className="text-[11px] text-slate-400 mt-0.5">{branchName}</p>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-medium ${
+                            sup.status === "Inactive"
+                              ? "text-rose-500"
+                              : "text-emerald-600 dark:text-emerald-400"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              sup.status === "Inactive" ? "bg-rose-500" : "bg-emerald-500"
+                            }`}
+                          />
+                          <span>{sup.status}</span>
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center relative">
+                          {(canEdit || canDelete) && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveActionId(activeActionId === sup._id ? null : sup._id)
+                                }
+                                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+                              {activeActionId === sup._id && (
+                                <div className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-30 text-xs">
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditModal(sup)}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-left"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5 text-emerald-500" />
+                                      <span>Edit Supplier</span>
+                                    </button>
+                                  )}
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveActionId(null);
+                                        setDeleteTarget(sup);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left border-t border-slate-100 dark:border-slate-800"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Delete</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Table Pagination Footer */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+        {/* Pagination */}
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          <div>
+            Showing{" "}
+            <strong>{totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1}</strong> to{" "}
+            <strong>{Math.min(currentPage * pageSize, totalItems)}</strong> of{" "}
+            <strong>{totalItems}</strong> suppliers
+          </div>
           <div className="flex items-center gap-2">
-            <span>Showing</span>
             <select
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
                 setCurrentPage(1);
               }}
-              className="px-2 py-1 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
             >
-              <option value={5}>5 / Pages</option>
-              <option value={10}>10 / Pages</option>
-              <option value={20}>20 / Pages</option>
-              <option value={50}>50 / Pages</option>
+              <option value={10}>10 / page</option>
+              <option value={25}>25 / page</option>
+              <option value={50}>50 / page</option>
             </select>
-          </div>
-
-          <div className="flex items-center gap-1">
             <button
+              type="button"
+              disabled={currentPage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 bg-white dark:bg-[#181b24]"
+              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-7 h-7 rounded text-xs font-medium transition ${currentPage === page
-                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-semibold border-slate-900 dark:border-white"
-                    : "border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 bg-white dark:bg-[#181b24]"
-                  }`}
-              >
-                {page}
-              </button>
-            ))}
-
+            <span>
+              {currentPage} / {totalPages}
+            </span>
             <button
+              type="button"
+              disabled={currentPage >= totalPages}
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 dark:text-slate-300 bg-white dark:bg-[#181b24]"
+              className="p-1.5 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -695,76 +666,158 @@ export default function SupplierList() {
         </div>
       </div>
 
-      {/* Add / Edit Supplier Modal matching Reference Image 2 */}
+      {/* ADD / EDIT SUPPLIER MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white dark:bg-[#181b24] rounded-md max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-scale-up">
-            {/* Modal Header */}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#181b24] w-full max-w-lg rounded-md shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {editingSupplier ? "Edit Supplier" : "Add Supplier"}
-              </h3>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                {editingSupplier ? `Edit Supplier: ${editingSupplier.name}` : "Add New Supplier"}
+              </h2>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md"
+                className="text-slate-400 hover:text-slate-600"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-              {/* Supplier * (Full width) */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-0.5">
-                  Supplier <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={supplierName}
-                  onChange={(e) => setSupplierName(e.target.value)}
-                  placeholder="Enter supplier name"
-                  className="w-full px-3 py-2 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400/50 text-xs"
-                />
-              </div>
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+              {isSuperAdmin && !editingSupplier && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Company / Vendor <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={formVendorId}
+                    onChange={(e) => setFormVendorId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="">-- Select Vendor --</option>
+                    {vendors.map((v) => (
+                      <option key={v._id} value={v._id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-              {/* Email * & Phone (Two columns) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-0.5">
-                    Email <span className="text-red-500">*</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Supplier Name <span className="text-rose-500">*</span>
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
-                    value={supplierEmail}
-                    onChange={(e) => setSupplierEmail(e.target.value)}
-                    placeholder="Enter email address"
-                    className="w-full px-3 py-2 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400/50 text-xs"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    placeholder="e.g. Apex Computers"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Company / Trade Name</label>
+                  <input
+                    type="text"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="Optional company name"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-slate-800 dark:text-slate-200">Phone</label>
+              {/* Single Supplier Logo Upload -> Cloudinary erp/suppliers */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold">Supplier Logo</label>
+                  <span className="text-[10px] text-slate-400">Cloudinary: erp/suppliers</span>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleLogoChange}
+                  className="hidden"
+                />
+                {logoPreview ? (
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700 p-2.5 bg-slate-50 dark:bg-[#12141c] flex items-center gap-3">
+                    <img
+                      src={logoPreview}
+                      alt="Supplier logo preview"
+                      className="w-14 h-14 rounded object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium truncate">
+                        {logoFile ? logoFile.name : "Current Supplier Logo"}
+                      </p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="text-[11px] font-semibold text-[#0c6760] hover:underline cursor-pointer"
+                        >
+                          Replace Logo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogoFile(null);
+                            setLogoPreview(null);
+                            if (fileInputRef.current) fileInputRef.current.value = "";
+                          }}
+                          className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full py-4 px-3 border border-dashed border-slate-300 dark:border-slate-700 rounded-md bg-slate-50/70 dark:bg-[#12141c] hover:border-[#0c6760] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ImagePlus className="w-5 h-5 text-[#0c6760]" />
+                    <span className="text-xs font-medium">Upload Supplier Logo</span>
+                    <span className="text-[10px] text-slate-400">PNG, JPG, WEBP up to 5MB</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={supplierEmail}
+                    onChange={(e) => setSupplierEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Phone</label>
                   <input
                     type="text"
                     value={supplierPhone}
                     onChange={(e) => setSupplierPhone(e.target.value)}
-                    placeholder="+1 (555) 000-0000"
-                    className="w-full px-3 py-2 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400/50 text-xs"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
 
-              {/* Country & Status (Two columns) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-slate-800 dark:text-slate-200">Country</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Country</label>
                   <select
                     value={supplierCountry}
                     onChange={(e) => setSupplierCountry(e.target.value)}
-                    className="w-full px-3 py-2 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400/50 text-xs"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={c} value={c}>
@@ -773,13 +826,50 @@ export default function SupplierList() {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">City</label>
+                  <input
+                    type="text"
+                    value={supplierCity}
+                    onChange={(e) => setSupplierCity(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Branch</label>
+                  <select
+                    value={formBranchId}
+                    onChange={(e) => setFormBranchId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="">Company Global</option>
+                    {branches.map((br) => (
+                      <option key={br._id} value={br._id}>
+                        {br.branchName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="font-semibold text-slate-800 dark:text-slate-200">Status</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">Address</label>
+                  <input
+                    type="text"
+                    value={supplierAddress}
+                    onChange={(e) => setSupplierAddress(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Status</label>
                   <select
                     value={supplierStatus}
-                    onChange={(e) => setSupplierStatus(e.target.value as "Active" | "Inactive")}
-                    className="w-full px-3 py-2 bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400/50 text-xs"
+                    onChange={(e) =>
+                      setSupplierStatus(e.target.value as "Active" | "Inactive")
+                    }
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
                     <option value="Active">Active</option>
                     <option value="Inactive">Inactive</option>
@@ -787,20 +877,24 @@ export default function SupplierList() {
                 </div>
               </div>
 
-              {/* Modal Actions */}
-              <div className="pt-4 flex items-center justify-end gap-2.5">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 font-medium text-slate-700 bg-white border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:bg-[#181b24] dark:text-slate-200 dark:hover:bg-slate-800 transition"
+                  className="px-4 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md shadow-2xs transition dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+                  disabled={isCreating || isUpdating}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-[#0c6760] hover:bg-[#09544e] rounded-lg disabled:opacity-60 cursor-pointer"
                 >
-                  {editingSupplier ? "Update Supplier" : "Add Supplier"}
+                  {isCreating || isUpdating
+                    ? "Saving..."
+                    : editingSupplier
+                    ? "Update Supplier"
+                    : "Save Supplier"}
                 </button>
               </div>
             </form>
@@ -808,31 +902,38 @@ export default function SupplierList() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* DELETE MODAL */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white dark:bg-[#181b24] rounded-md max-w-sm w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-400 mx-auto flex items-center justify-center">
-              <AlertCircle className="w-6 h-6" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#181b24] w-full max-w-sm rounded-md shadow-2xl border border-slate-200 dark:border-slate-700 p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Delete Supplier
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Remove <strong>{deleteTarget.name}</strong> and its logo?
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Delete Supplier?</h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Are you sure you want to delete <span className="font-semibold text-slate-800 dark:text-slate-200">"{deleteTarget.name}"</span>? This action cannot be undone.
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2 pt-2">
+            <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:bg-[#181b24] dark:text-slate-200 dark:hover:bg-slate-800"
+                className="px-4 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg"
               >
                 Cancel
               </button>
               <button
-                onClick={confirmDelete}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition shadow-2xs"
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
               >
-                Yes, Delete
+                {isDeleting ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>
