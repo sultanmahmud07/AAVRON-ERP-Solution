@@ -71,7 +71,13 @@ import { role } from "@/constants/role";
 export const router = createBrowserRouter([
   {
     path: "/",
-    Component: withAuth(DashboardLayout, [role.superAdmin, role.admin]),
+    Component: withAuth(DashboardLayout, [
+      role.superAdmin,
+      role.admin,
+      role.vendor,
+      role.branchManager,
+      role.staff,
+    ]),
     children: [
       {
         index: true,

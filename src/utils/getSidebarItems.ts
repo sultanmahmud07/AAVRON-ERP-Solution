@@ -5,8 +5,10 @@ import { TRole } from "@/types";
 export const getSidebarItems = (userRole: TRole) => {
   switch (userRole) {
     case role.superAdmin:
-      return [...adminSidebarItems];
     case role.admin:
+    case role.vendor:
+    case role.branchManager:
+    case role.staff:
       return [...adminSidebarItems];
     // case role.sender:
     //   return [...senderSidebarItems];
