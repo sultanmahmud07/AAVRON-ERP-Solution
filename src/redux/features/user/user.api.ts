@@ -10,6 +10,14 @@ export const userApi = baseApi.injectEndpoints({
                   }),
                   invalidatesTags: ["USER"],
             }),
+            createTeamMember: builder.mutation({
+                  query: (memberData) => ({
+                        url: "/user/create-member",
+                        method: "POST",
+                        data: memberData,
+                  }),
+                  invalidatesTags: ["USER"],
+            }),
             updateProfile: builder.mutation({
                   query: (userInfo) => ({
                         url: `/user/profile`,
@@ -72,6 +80,7 @@ export const userApi = baseApi.injectEndpoints({
 
 export const {
       useAddAdminMutation,
+      useCreateTeamMemberMutation,
       useUpdateProfileMutation,
       useUpdateUserMutation,
       useRemoveUserMutation,

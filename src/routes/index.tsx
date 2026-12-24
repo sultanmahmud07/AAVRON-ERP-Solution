@@ -41,6 +41,7 @@ import RolesPermissionsPage from "@/pages/system/RolesPermissionsPage";
 import DeleteRequestsPage from "@/pages/system/DeleteRequestsPage";
 import SettingsPage from "@/pages/system/SettingsPage";
 import BranchPage from "@/pages/system/BranchPage";
+import VendorsPage from "@/pages/system/VendorsPage";
 import ManageQuotesPage from "@/pages/sales/ManageQuotesPage";
 import CreateQuotePage from "@/pages/sales/CreateQuotePage";
 import RefundsPage from "@/pages/sales/RefundsPage";
@@ -633,6 +634,14 @@ export const router = createBrowserRouter([
       },
 
       // System routes
+      {
+        path: "system/vendors",
+        Component: withAuth(VendorsPage, [role.superAdmin]),
+      },
+      {
+        path: "system/companies",
+        Component: withAuth(VendorsPage, [role.superAdmin]),
+      },
       {
         path: "system/users",
         Component: UserManagementPage,

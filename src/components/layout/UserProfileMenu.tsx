@@ -14,11 +14,12 @@ import jamieAvatar from "@/assets/images/default/jamie_anderson.jpg";
 import { toast } from "sonner";
 import { useNavigate } from "react-router";
 import { useAppDispatch } from "@/redux/hook";
-import { authApi, useLogoutMutation } from "@/redux/features/auth/auth.api";
+import { authApi, useLogoutMutation, useUserInfoQuery } from "@/redux/features/auth/auth.api";
+import { clearActiveTenant } from "@/utils/tenantContext";
 
 interface UserProfileMenuProps {
   compact?: boolean;
-  userInfo?: any;
+  userInfo?: unknown;
 }
 
 export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ compact = false }) => {
@@ -27,6 +28,24 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ compact = fals
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const [logout] = useLogoutMutation();
+  const { data: meData } = useUserInfoQuery(undefined);
+  const currentUser = meData?.data;
+  const displayName = currentUser?.name || "ERP User";
+  const customRoleName =
+    typeof currentUser?.customRole === "object" ? currentUser.customRole?.name : undefined;
+  const displayRole =
+    customRoleName ||
+    (currentUser?.role === "SUPER_ADMIN"
+      ? "Super Admin"
+      : currentUser?.role === "VENDOR"
+      ? "Vendor Owner"
+      : currentUser?.role === "ADMIN" && currentUser?.vendor
+      ? "Vendor Admin"
+      : currentUser?.role === "BRANCH_MANAGER"
+      ? "Branch Manager"
+      : currentUser?.role === "STAFF"
+      ? "Staff Member"
+      : currentUser?.role || "Administrator");
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -54,6 +73,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ compact = fals
       console.warn("Logout request completed or handled:", e);
     }
     dispatch(authApi.util.resetApiState());
+    clearActiveTenant();
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     sessionStorage.clear();
@@ -115,10 +135,10 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ compact = fals
             </div>
             <div className="min-w-0">
               <h4 className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-white leading-tight truncate">
-                Jamie Anderson
+                {displayName}
               </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                Administrator
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+                {displayRole}
               </p>
             </div>
           </div>

@@ -74,6 +74,23 @@ export interface IErrorResponse {
   stack?: string;
 }
 
+export interface IModulePermission {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  export: boolean;
+}
+
+export interface ICustomRoleRef {
+  _id: string;
+  name: string;
+  slug: string;
+  baseRole: TRole;
+  status?: "Active" | "Inactive";
+  permissions?: Record<string, IModulePermission>;
+}
+
 export interface IAuth {
   provider: "credentials" | "google" | string;
   providerId: string;
@@ -94,6 +111,9 @@ export interface IUser {
   vendor?: string | { _id: string; name: string; slug: string; shortName?: string };
   branch?: string | { _id: string; branchName: string; branchCode: string; status?: string };
   branches?: Array<string | { _id: string; branchName: string; branchCode: string; status?: string }>;
+  customRole?: string | ICustomRoleRef;
+  department?: string;
+  permissions?: Record<string, IModulePermission>;
   auths: IAuth[];
   createdAt: string; 
   updatedAt: string;

@@ -1,242 +1,330 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  Plus,
-  Search,
-  X,
-  Edit2,
-  Trash2,
-  CheckCircle2,
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  Printer,
+  Building2,
+  CheckCircle2,
   Download,
-  Calendar,
+  Edit2,
   Filter,
-  ArrowUpDown,
-  LayoutGrid,
-  RotateCcw,
-  ChevronDown,
+  GitBranch,
   MoreVertical,
-  Upload,
-  Image as ImageIcon,
+  Plus,
+  Printer,
+  Search,
+  Shield,
+  Trash2,
+  UserPlus,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { usePermissions } from "@/hooks/usePermissions";
+import { IBranchApiItem, useGetAllBranchesQuery } from "@/redux/features/branch/branch.api";
+import { IVendorRoleItem, useGetAllRolesQuery } from "@/redux/features/role/role.api";
 import {
-  SystemUserRecord,
-  getStoredSystemUsers,
-  addStoredSystemUser,
-  updateStoredSystemUser,
-  deleteStoredSystemUser,
-} from "./systemStorage";
+  useCreateTeamMemberMutation,
+  useGetAllUserQuery,
+  useRemoveUserMutation,
+  useUpdateUserMutation,
+} from "@/redux/features/user/user.api";
+import { IVendorItem, useGetAllVendorsQuery } from "@/redux/features/vendor/vendor.api";
+import { IApiError, IUser } from "@/types";
+
+const getErrorMessage = (err: unknown, fallback: string) =>
+  (err as IApiError)?.data?.message || fallback;
+
+const DEPARTMENTS = [
+  "Administration",
+  "Management",
+  "Sales & POS",
+  "Inventory & Warehouse",
+  "Finance & Accounts",
+  "Purchase",
+  "HRM",
+  "IT & Support",
+];
+
+const ROLE_BADGE_MAP: Record<string, string> = {
+  SUPER_ADMIN:
+    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/40",
+  VENDOR:
+    "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/40",
+  ADMIN:
+    "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40",
+  BRANCH_MANAGER:
+    "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/40",
+  STAFF:
+    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+  USER:
+    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40",
+};
 
 export default function UserManagement() {
-  const [users, setUsers] = useState<SystemUserRecord[]>([]);
+  const {
+    currentUser,
+    vendorId: myVendorId,
+    isSuperAdmin,
+    isVendorOwner,
+    isVendorAdmin,
+    isBranchManager,
+    can,
+  } = usePermissions();
+
+  const canCreateMember =
+    isSuperAdmin || isVendorOwner || isVendorAdmin || can("User Administration", "create");
+  const canEditMember =
+    isSuperAdmin || isVendorOwner || isVendorAdmin || can("User Administration", "edit");
+  const canDeleteMember =
+    isSuperAdmin || isVendorOwner || isVendorAdmin || can("User Administration", "delete");
+
+  const { data: usersRes, isLoading } = useGetAllUserQuery(
+    { limit: "200" },
+    { skip: !currentUser?.email }
+  );
+  const { data: rolesRes } = useGetAllRolesQuery(
+    { limit: "100" },
+    { skip: !currentUser?.email }
+  );
+  const { data: branchesRes } = useGetAllBranchesQuery(
+    { limit: "200" },
+    { skip: !currentUser?.email }
+  );
+  const { data: vendorsRes } = useGetAllVendorsQuery(
+    { limit: "100" },
+    { skip: !isSuperAdmin }
+  );
+
+  const [createTeamMember, { isLoading: isCreating }] = useCreateTeamMemberMutation();
+  const [updateUser, { isLoading: isUpdating }] = useUpdateUserMutation();
+  const [removeUser, { isLoading: isDeleting }] = useRemoveUserMutation();
+
+  const users: IUser[] = useMemo(() => {
+    const raw = usersRes?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [usersRes]);
+
+  const roles: IVendorRoleItem[] = useMemo(() => {
+    const raw = rolesRes?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [rolesRes]);
+
+  const allBranches: IBranchApiItem[] = useMemo(() => {
+    const raw = branchesRes?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [branchesRes]);
+
+  const vendors: IVendorItem[] = useMemo(() => {
+    const raw = vendorsRes?.data;
+    return Array.isArray(raw) ? raw : [];
+  }, [vendorsRes]);
+
   const [searchQuery, setSearchQuery] = useState("");
-  const [pageSize, setPageSize] = useState<number>(10);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [roleFilter, setRoleFilter] = useState<string>("all");
-  const [departmentFilter, setDepartmentFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"name" | "date" | "role">("date");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [roleFilter, setRoleFilter] = useState("all");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [isSortOpen, setIsSortOpen] = useState(false);
   const [openActionId, setOpenActionId] = useState<string | null>(null);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<SystemUserRecord | null>(null);
+  const [editingUser, setEditingUser] = useState<IUser | null>(null);
+  const [deletingUser, setDeletingUser] = useState<IUser | null>(null);
 
-  // Form State (Matching Image 3 & 4)
+  // Form State
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
-  const [formRole, setFormRole] = useState<SystemUserRecord["role"]>("Admin");
-  const [formDepartment, setFormDepartment] = useState("Finance");
+  const [formDepartment, setFormDepartment] = useState("Management");
+  const [formVendorId, setFormVendorId] = useState("");
+  const [formCustomRoleId, setFormCustomRoleId] = useState("");
+  const [formBaseRole, setFormBaseRole] = useState<"ADMIN" | "BRANCH_MANAGER" | "STAFF">("ADMIN");
+  const [formPrimaryBranchId, setFormPrimaryBranchId] = useState("");
+  const [formBranchIds, setFormBranchIds] = useState<string[]>([]);
   const [formPassword, setFormPassword] = useState("");
-  const [formConfirmPassword, setFormConfirmPassword] = useState("");
-  const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [formStatus, setFormStatus] = useState<"ACTIVE" | "INACTIVE" | "BLOCKED">("ACTIVE");
 
-  // Delete Confirm Modal
-  const [deletingUser, setDeletingUser] = useState<SystemUserRecord | null>(null);
+  const vendorBranches = useMemo(() => {
+    const targetVendor = isSuperAdmin ? formVendorId : myVendorId;
+    return allBranches.filter((b) => {
+      if (b.status !== "Active") return false;
+      if (!targetVendor) return true;
+      const bVendor = typeof b.vendor === "object" ? b.vendor?._id : b.vendor;
+      return bVendor === targetVendor;
+    });
+  }, [allBranches, isSuperAdmin, formVendorId, myVendorId]);
 
-  const loadData = () => {
-    setUsers(getStoredSystemUsers());
-  };
-
-  useEffect(() => {
-    loadData();
-    const handleUpdate = () => loadData();
-    window.addEventListener("nexora_system_updated", handleUpdate);
-    return () => window.removeEventListener("nexora_system_updated", handleUpdate);
-  }, []);
-
-  // Filtered & Sorted List
   const filteredUsers = useMemo(() => {
-    let result = users.filter((u) => {
-      const q = searchQuery.toLowerCase();
+    const q = searchQuery.toLowerCase().trim();
+    return users.filter((u) => {
+      const customRoleName =
+        typeof u.customRole === "object" ? u.customRole?.name || "" : "";
       const matchSearch =
+        !q ||
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        u.phone.includes(q) ||
+        (u.phone && u.phone.toLowerCase().includes(q)) ||
+        (u.department && u.department.toLowerCase().includes(q)) ||
         u.role.toLowerCase().includes(q) ||
-        u.department.toLowerCase().includes(q);
-
+        customRoleName.toLowerCase().includes(q);
       if (!matchSearch) return false;
-      if (statusFilter !== "all" && u.status !== statusFilter) return false;
+      if (statusFilter !== "all" && u.isActive !== statusFilter) return false;
       if (roleFilter !== "all" && u.role !== roleFilter) return false;
-      if (departmentFilter !== "all" && u.department !== departmentFilter) return false;
-
       return true;
     });
+  }, [users, searchQuery, statusFilter, roleFilter]);
 
-    if (sortBy === "name") {
-      result = [...result].sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sortBy === "role") {
-      result = [...result].sort((a, b) => a.role.localeCompare(b.role));
-    }
-
-    return result;
-  }, [users, searchQuery, statusFilter, roleFilter, departmentFilter, sortBy]);
-
-  // Pagination
-  const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
-  const paginatedUsers = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredUsers.slice(start, start + pageSize);
-  }, [filteredUsers, currentPage, pageSize]);
-
-  // Open Create Modal
   const handleOpenCreate = () => {
+    const defaultRole =
+      roles.find((r) => r.baseRole === (isBranchManager ? "STAFF" : "ADMIN")) || roles[0];
+
     setEditingUser(null);
     setFormName("");
     setFormEmail("");
     setFormPhone("");
-    setFormRole("Admin");
-    setFormDepartment("Finance");
+    setFormDepartment("Management");
+    setFormVendorId(myVendorId || vendors[0]?._id || "");
+    setFormCustomRoleId(defaultRole?._id || "");
+    setFormBaseRole(
+      isBranchManager
+        ? "STAFF"
+        : defaultRole?.baseRole === "ADMIN" ||
+          defaultRole?.baseRole === "BRANCH_MANAGER" ||
+          defaultRole?.baseRole === "STAFF"
+        ? defaultRole.baseRole
+        : "ADMIN"
+    );
+    setFormPrimaryBranchId("");
+    setFormBranchIds([]);
     setFormPassword("");
-    setFormConfirmPassword("");
-    setPreviewImage(null);
+    setFormStatus("ACTIVE");
     setIsModalOpen(true);
   };
 
-  // Open Edit Modal
-  const handleOpenEdit = (user: SystemUserRecord) => {
-    setEditingUser(user);
-    setFormName(user.name);
-    setFormEmail(user.email);
-    setFormPhone(user.phone);
-    setFormRole(user.role);
-    setFormDepartment(user.department);
+  const handleOpenEdit = (u: IUser) => {
+    const uVendor = typeof u.vendor === "object" ? u.vendor?._id : u.vendor;
+    const uBranch = typeof u.branch === "object" ? u.branch?._id : u.branch;
+    const uBranches = Array.isArray(u.branches)
+      ? u.branches.map((b) => (typeof b === "object" ? b._id : b))
+      : [];
+    const uCustomRole =
+      typeof u.customRole === "object" ? u.customRole?._id : u.customRole;
+
+    setEditingUser(u);
+    setFormName(u.name);
+    setFormEmail(u.email);
+    setFormPhone(u.phone || "");
+    setFormDepartment(u.department || "Management");
+    setFormVendorId(uVendor || myVendorId || "");
+    setFormCustomRoleId(uCustomRole || "");
+    setFormBaseRole(
+      u.role === "ADMIN" || u.role === "BRANCH_MANAGER" || u.role === "STAFF"
+        ? u.role
+        : "STAFF"
+    );
+    setFormPrimaryBranchId(uBranch || "");
+    setFormBranchIds(uBranches);
     setFormPassword("");
-    setFormConfirmPassword("");
-    setPreviewImage(user.profileImage || null);
+    setFormStatus(u.isActive || "ACTIVE");
+    setOpenActionId(null);
     setIsModalOpen(true);
   };
 
-  // Image Upload handler
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error("Image file size cannot exceed 5MB.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreviewImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+  const handleSelectCustomRole = (roleId: string) => {
+    setFormCustomRoleId(roleId);
+    const matched = roles.find((r) => r._id === roleId);
+    if (
+      matched &&
+      (matched.baseRole === "ADMIN" ||
+        matched.baseRole === "BRANCH_MANAGER" ||
+        matched.baseRole === "STAFF")
+    ) {
+      setFormBaseRole(matched.baseRole);
     }
   };
 
-  // Form Submit
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleToggleBranch = (branchId: string) => {
+    setFormBranchIds((prev) =>
+      prev.includes(branchId)
+        ? prev.filter((id) => id !== branchId)
+        : [...prev, branchId]
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formEmail.trim() || !formPhone.trim()) {
-      toast.error("Please fill in all required fields");
+    if (!formName.trim() || !formEmail.trim()) {
+      toast.error("Name and email are required.");
       return;
     }
 
-    if (!editingUser) {
-      if (!formPassword) {
-        toast.error("Password is required for new users");
-        return;
-      }
-      if (formPassword !== formConfirmPassword) {
-        toast.error("Passwords do not match");
-        return;
-      }
+    if (!editingUser && formPassword.length < 6) {
+      toast.error("Password must be at least 6 characters.");
+      return;
     }
 
-    const avatarColors = [
-      "bg-teal-600",
-      "bg-amber-600",
-      "bg-purple-600",
-      "bg-blue-600",
-      "bg-orange-600",
-      "bg-cyan-600",
-      "bg-red-600",
-      "bg-emerald-600",
-      "bg-indigo-600",
-    ];
-    const randomAvatar = avatarColors[Math.floor(Math.random() * avatarColors.length)];
-
-    if (editingUser) {
-      updateStoredSystemUser(editingUser.id, {
-        name: formName.trim(),
-        email: formEmail.trim(),
-        phone: formPhone.trim(),
-        role: formRole,
-        department: formDepartment,
-        profileImage: previewImage || undefined,
-      });
-      toast.success(`User "${formName}" updated successfully!`);
-    } else {
-      addStoredSystemUser({
-        name: formName.trim(),
-        email: formEmail.trim(),
-        phone: formPhone.trim(),
-        role: formRole,
-        department: formDepartment,
-        status: "Active",
-        avatarColor: randomAvatar,
-        profileImage: previewImage || undefined,
-      });
-      toast.success(`User "${formName}" created successfully!`);
+    const effectiveBranches = [...formBranchIds];
+    if (formPrimaryBranchId && !effectiveBranches.includes(formPrimaryBranchId)) {
+      effectiveBranches.unshift(formPrimaryBranchId);
     }
 
-    setIsModalOpen(false);
+    try {
+      if (editingUser) {
+        await updateUser({
+          userId: editingUser._id,
+          userInfo: {
+            name: formName.trim(),
+            phone: formPhone.trim() || undefined,
+            department: formDepartment,
+            role: formBaseRole,
+            customRole: formCustomRoleId || null,
+            branch: formPrimaryBranchId || null,
+            branches: effectiveBranches,
+            isActive: formStatus,
+          },
+        }).unwrap();
+        toast.success(`Team member "${formName.trim()}" updated!`);
+      } else {
+        await createTeamMember({
+          name: formName.trim(),
+          email: formEmail.trim(),
+          password: formPassword,
+          phone: formPhone.trim() || undefined,
+          department: formDepartment,
+          role: formBaseRole,
+          ...(isSuperAdmin && formVendorId ? { vendor: formVendorId } : {}),
+          ...(formCustomRoleId ? { customRole: formCustomRoleId } : {}),
+          ...(formPrimaryBranchId ? { branch: formPrimaryBranchId } : {}),
+          ...(effectiveBranches.length > 0 ? { branches: effectiveBranches } : {}),
+          isActive: formStatus,
+        }).unwrap();
+        toast.success(`Team member "${formName.trim()}" created!`);
+      }
+
+      setIsModalOpen(false);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to save team member."));
+    }
   };
 
-  // Confirm Delete
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deletingUser) return;
-    deleteStoredSystemUser(deletingUser.id);
-    toast.success(`User "${deletingUser.name}" deleted.`);
-    setDeletingUser(null);
+    try {
+      await removeUser(deletingUser._id).unwrap();
+      toast.success(`Member "${deletingUser.name}" removed.`);
+      setDeletingUser(null);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to delete team member."));
+    }
   };
 
-  // Export CSV
   const handleExportCSV = () => {
-    const headers = [
-      "User Name",
-      "Email",
-      "Phone",
-      "Role",
-      "Department",
-      "Created On",
-      "Status",
-    ];
+    const headers = ["Name", "Email", "Phone", "Role", "Custom Role", "Department", "Status"];
     const rows = filteredUsers.map((u) => [
       `"${u.name}"`,
-      `"${u.email}"`,
-      `"${u.phone}"`,
+      u.email,
+      `"${u.phone || ""}"`,
       u.role,
-      `"${u.department}"`,
-      `"${u.createdOn}"`,
-      u.status,
+      `"${typeof u.customRole === "object" ? u.customRole?.name || "" : ""}"`,
+      `"${u.department || ""}"`,
+      u.isActive,
     ]);
     const csvContent =
       "data:text/csv;charset=utf-8," +
@@ -244,355 +332,303 @@ export default function UserManagement() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Users_List_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `Team_Users_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success("Users exported successfully!");
+    toast.success("Team users exported to CSV!");
   };
 
-  const getInitials = (name: string) => {
-    return name
+  const getInitials = (name: string) =>
+    name
       .split(" ")
       .map((n) => n[0])
       .slice(0, 2)
       .join("")
       .toUpperCase();
-  };
 
   return (
-    <div className="space-y-5">
-      {/* Page Header (Matching Image 2) */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Users
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Team & User Management
           </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Create multiple Vendor Admins, Branch Managers, Accountants & Staff with branch & role-based permissions.
+          </p>
         </div>
 
-        {/* Action buttons (Print, Export, + Add New in #0c6760) */}
         <div className="flex items-center gap-2">
           <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-[#181b24] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-xs"
-            title="Print"
+            type="button"
+            onClick={handleExportCSV}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181a24] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-slate-500" />
+            <Download className="w-3.5 h-3.5" />
+            <span>Export</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181a24] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
             <span>Print</span>
           </button>
-
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-[#181b24] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-xs"
-            title="Export"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Export</span>
-            <ChevronDown className="w-3 h-3 text-slate-400" />
-          </button>
-
-          {/* Primary Action Button (#0c6760) */}
-          <button
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#0c6760] hover:bg-[#09544e] text-white shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New</span>
-          </button>
+          {canCreateMember && (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-[#0c6760] hover:bg-[#09544e] text-white shadow-xs transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Team Member</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Table Container Card (Matching Image 2) */}
-      <div className="bg-white dark:bg-[#181b24] rounded-md border border-slate-200/80 dark:border-slate-800/80 shadow-xs overflow-hidden">
-        {/* Filter Toolbar matching Image 2 */}
-        <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {/* Left: Search input & Date Range */}
-          <div className="flex flex-wrap items-center gap-2.5 flex-1">
-            {/* Search */}
-            <div className="relative min-w-[220px] flex-1 sm:flex-initial">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Search"
-                className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760] transition-all"
-              />
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
-            </div>
-
-            {/* Date Range Button */}
-            <button
-              onClick={() => toast.info("Filter date range: Showing all user registrations")}
-              className="inline-flex items-center gap-2 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>01 Jan 26 to 20 Jan 26</span>
-            </button>
+      {/* Table Card */}
+      <div className="bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-md shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search name, email, role, department..."
+              className="w-full pl-9 pr-8 py-2 text-sm bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+            />
           </div>
 
-          {/* Right: Filter, Sort By, View toggle, Reset */}
-          <div className="flex items-center gap-2 relative">
-            {/* Filter Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setIsFilterOpen(!isFilterOpen)}
-                className="inline-flex items-center gap-1.5 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-              >
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                <span>Filter</span>
-                <ChevronDown className="w-3 h-3 text-slate-400" />
-              </button>
-
-              {isFilterOpen && (
-                <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-md shadow-lg p-2.5 z-20 space-y-2 text-xs">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                      Status
-                    </label>
-                    <select
-                      value={statusFilter}
-                      onChange={(e) => {
-                        setStatusFilter(e.target.value);
-                        setIsFilterOpen(false);
-                      }}
-                      className="w-full bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-xs text-slate-800 dark:text-slate-200"
-                    >
-                      <option value="all">All Statuses</option>
-                      <option value="Active">Active Only</option>
-                      <option value="Inactive">Inactive Only</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                      Role
-                    </label>
-                    <select
-                      value={roleFilter}
-                      onChange={(e) => {
-                        setRoleFilter(e.target.value);
-                        setIsFilterOpen(false);
-                      }}
-                      className="w-full bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-xs text-slate-800 dark:text-slate-200"
-                    >
-                      <option value="all">All Roles</option>
-                      <option value="Admin">Admin</option>
-                      <option value="Manager">Manager</option>
-                      <option value="User">User</option>
-                      <option value="Employee">Employee</option>
-                      <option value="Accountant">Accountant</option>
-                    </select>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Sort By Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setIsSortOpen(!isSortOpen)}
-                className="inline-flex items-center gap-1.5 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-              >
-                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                <span>Sort By</span>
-                <ChevronDown className="w-3 h-3 text-slate-400" />
-              </button>
-
-              {isSortOpen && (
-                <div className="absolute right-0 mt-1 w-36 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-md shadow-lg p-1.5 z-20 text-xs space-y-1">
-                  <button
-                    onClick={() => {
-                      setSortBy("date");
-                      setIsSortOpen(false);
-                    }}
-                    className="w-full text-left px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300"
-                  >
-                    Created Date
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("name");
-                      setIsSortOpen(false);
-                    }}
-                    className="w-full text-left px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300"
-                  >
-                    User Name
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("role");
-                      setIsSortOpen(false);
-                    }}
-                    className="w-full text-left px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300"
-                  >
-                    Role
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* View Mode */}
-            <button
-              onClick={() => toast.info("List view is active")}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs"
-              title="Toggle View"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-slate-500" />
-            </button>
-
-            {/* Reset */}
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setStatusFilter("all");
-                setRoleFilter("all");
-                setDepartmentFilter("all");
-                setSortBy("date");
-                toast.success("Filters reset");
-              }}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs"
-              title="Reset Filters"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(!isFilterOpen)}
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border cursor-pointer ${
+              isFilterOpen || statusFilter !== "all" || roleFilter !== "all"
+                ? "bg-[#0c6760]/10 border-[#0c6760] text-[#0c6760]"
+                : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>Filter</span>
+          </button>
         </div>
 
-        {/* Responsive Table matching Image 2:
-            User, Email, Phone, Role, Department, Created On, Status, Action */}
+        {isFilterOpen && (
+          <div className="p-4 bg-slate-50/70 dark:bg-[#12141c] border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-4">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Role
+              </label>
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
+              >
+                <option value="all">All Roles</option>
+                <option value="VENDOR">Vendor Owner</option>
+                <option value="ADMIN">Vendor Admin</option>
+                <option value="BRANCH_MANAGER">Branch Manager</option>
+                <option value="STAFF">Staff</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Status
+              </label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
+              >
+                <option value="all">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+                <option value="BLOCKED">Blocked</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                <th className="py-3 px-4 min-w-[180px]">User</th>
-                <th className="py-3 px-4 min-w-[170px]">Email</th>
-                <th className="py-3 px-4 min-w-[140px]">Phone</th>
-                <th className="py-3 px-4 min-w-[100px]">Role</th>
-                <th className="py-3 px-4 min-w-[110px]">Department</th>
-                <th className="py-3 px-4 min-w-[110px]">Created On</th>
-                <th className="py-3 px-4 min-w-[90px]">Status</th>
-                <th className="py-3 px-4 min-w-[70px] text-center">Action</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#14161f]/60 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                <th className="py-3.5 px-4">Team Member</th>
+                <th className="py-3.5 px-4">Role & Permission</th>
+                <th className="py-3.5 px-4">Assigned Branches</th>
+                <th className="py-3.5 px-4">Department / Phone</th>
+                <th className="py-3.5 px-4">Status</th>
+                <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {paginatedUsers.length === 0 ? (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+              {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400 dark:text-slate-500">
-                    <div className="flex flex-col items-center justify-center">
-                      <AlertCircle className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2" />
-                      <p className="text-sm font-medium">No users found</p>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Try adjusting filters or click "+ Add New"
-                      </p>
-                    </div>
+                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                    Loading team members...
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400 text-sm">
+                    No users found.
                   </td>
                 </tr>
               ) : (
-                paginatedUsers.map((item) => {
-                  const isActionOpen = openActionId === item.id;
+                filteredUsers.map((u) => {
+                  const customRoleObj =
+                    typeof u.customRole === "object" ? u.customRole : undefined;
+                  const vendorName =
+                    typeof u.vendor === "object" ? u.vendor?.name : undefined;
+                  const assignedBranches = Array.isArray(u.branches)
+                    ? u.branches
+                        .map((b) => (typeof b === "object" ? b.branchName : b))
+                        .filter(Boolean)
+                    : [];
+                  const primaryBranch =
+                    typeof u.branch === "object" ? u.branch?.branchName : undefined;
+                  if (primaryBranch && !assignedBranches.includes(primaryBranch)) {
+                    assignedBranches.unshift(primaryBranch);
+                  }
+
                   return (
                     <tr
-                      key={item.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      key={u._id}
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
                     >
-                      {/* User (Avatar + Name) */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          {item.profileImage ? (
-                            <img
-                              src={item.profileImage}
-                              alt={item.name}
-                              className="w-7 h-7 rounded-full object-cover shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className={`w-7 h-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold shadow-2xs shrink-0 ${item.avatarColor}`}
-                            >
-                              {getInitials(item.name)}
-                            </div>
-                          )}
-                          <span className="font-semibold text-slate-900 dark:text-white text-xs truncate">
-                            {item.name}
-                          </span>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-[#0c6760] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                            {getInitials(u.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 dark:text-white truncate">
+                              {u.name}
+                            </p>
+                            <p className="text-xs text-slate-500 truncate">{u.email}</p>
+                            {isSuperAdmin && vendorName && (
+                              <p className="text-[11px] text-teal-600 dark:text-teal-400 flex items-center gap-1 mt-0.5">
+                                <Building2 className="w-3 h-3" />
+                                {vendorName}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </td>
 
-                      {/* Email */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-normal">
-                        {item.email}
-                      </td>
-
-                      {/* Phone */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-mono text-[11px]">
-                        {item.phone}
-                      </td>
-
-                      {/* Role */}
-                      <td className="py-3 px-4 font-medium text-slate-700 dark:text-slate-300">
-                        {item.role}
-                      </td>
-
-                      {/* Department */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                        {item.department}
-                      </td>
-
-                      {/* Created On */}
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                        {item.createdOn}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.status === "Active"
-                            ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60"
-                            : "bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/60"
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold border ${
+                              ROLE_BADGE_MAP[u.role] || ROLE_BADGE_MAP.STAFF
                             }`}
-                        >
-                          {item.status}
-                        </span>
+                          >
+                            <Shield className="w-3 h-3" />
+                            {u.role === "ADMIN" && u.vendor
+                              ? "VENDOR ADMIN"
+                              : u.role}
+                          </span>
+                          {customRoleObj?.name && (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Profile: <strong>{customRoleObj.name}</strong>
+                            </span>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Action (Pop-up with Edit and Delete matching Image 2) */}
-                      <td className="py-3 px-4 text-center relative">
-                        <div className="inline-block text-left">
-                          <button
-                            onClick={() =>
-                              setOpenActionId(isActionOpen ? null : item.id)
-                            }
-                            className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Actions"
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
+                      <td className="py-3.5 px-4 text-xs">
+                        {assignedBranches.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {assignedBranches.slice(0, 3).map((bName, i) => (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]"
+                              >
+                                <GitBranch className="w-3 h-3 text-slate-400" />
+                                {bName}
+                              </span>
+                            ))}
+                            {assignedBranches.length > 3 && (
+                              <span className="text-[11px] text-slate-400">
+                                +{assignedBranches.length - 3} more
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">
+                            {u.role === "VENDOR" || u.role === "ADMIN" || u.role === "SUPER_ADMIN"
+                              ? "All Company Branches"
+                              : "Unassigned"}
+                          </span>
+                        )}
+                      </td>
 
-                          {isActionOpen && (
-                            <div className="absolute right-4 mt-1 w-28 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-lg shadow-lg py-1 z-30 text-xs">
+                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
+                        <p className="font-medium">{u.department || "General"}</p>
+                        <p className="text-slate-400 font-mono">{u.phone || "N/A"}</p>
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        {u.isActive === "ACTIVE" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40">
+                            <AlertCircle className="w-3 h-3" />
+                            {u.isActive}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center relative">
+                          {(canEditMember || canDeleteMember) && u.role !== "SUPER_ADMIN" && (
+                            <>
                               <button
-                                onClick={() => {
-                                  setOpenActionId(null);
-                                  handleOpenEdit(item);
-                                }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
+                                type="button"
+                                onClick={() =>
+                                  setOpenActionId(openActionId === u._id ? null : u._id)
+                                }
+                                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                               >
-                                <Edit2 className="w-3 h-3 text-slate-400" />
-                                Edit
+                                <MoreVertical className="w-4 h-4" />
                               </button>
-                              <button
-                                onClick={() => {
-                                  setOpenActionId(null);
-                                  setDeletingUser(item);
-                                }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
-                              >
-                                <Trash2 className="w-3 h-3 text-rose-500" />
-                                Delete
-                              </button>
-                            </div>
+
+                              {openActionId === u._id && (
+                                <div className="absolute right-0 top-full mt-1 w-44 bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-30 text-xs">
+                                  {canEditMember && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEdit(u)}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-left font-medium"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5 text-emerald-500" />
+                                      <span>Edit Role / Branches</span>
+                                    </button>
+                                  )}
+                                  {canDeleteMember && u._id !== currentUser?._id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionId(null);
+                                        setDeletingUser(u);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left font-medium border-t border-slate-100 dark:border-slate-800"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Remove Member</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                       </td>
@@ -603,246 +639,276 @@ export default function UserManagement() {
             </tbody>
           </table>
         </div>
-
-        {/* Table Footer with Pagination matching Image 2:
-            "Showing 10 / Pages", 1, 2, 3, <, > */}
-        <div className="p-3.5 sm:p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2">
-            <span>Showing</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-md px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 focus:outline-hidden focus:ring-1 focus:ring-[#0c6760] cursor-pointer"
-            >
-              <option value={10}>10 / Pages</option>
-              <option value={25}>25 / Pages</option>
-              <option value={50}>50 / Pages</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => (
-              <button
-                key={pg}
-                onClick={() => setCurrentPage(pg)}
-                className={`w-7 h-7 rounded-md text-xs font-bold transition-all ${currentPage === pg
-                  ? "bg-[#0c6760] text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  }`}
-              >
-                {pg}
-              </button>
-            ))}
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
-              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              title="Previous"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage >= totalPages}
-              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              title="Next"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
       </div>
 
-      {/* ======================= MODAL: ADD / EDIT USER (Matching Image 3 & 4) ======================= */}
+      {/* ADD / EDIT TEAM MEMBER MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-md w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {editingUser ? "Edit User" : "Add User"}
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#181b24] w-full max-w-2xl rounded-md shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-md bg-[#0c6760]/10 text-[#0c6760]">
+                  <UserPlus className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    {editingUser
+                      ? `Edit Member: ${editingUser.name}`
+                      : "Add Admin / Branch Manager / Staff"}
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Assign role permissions and one or more branches within your company
+                  </p>
+                </div>
+              </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleFormSubmit} className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
-              {/* Profile Image Upload Box matching Image 3 */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Profile Image <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-md border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 overflow-hidden bg-slate-50 dark:bg-[#12141c]">
-                    {previewImage ? (
-                      <img src={previewImage} alt="Preview" className="w-full h-full object-cover" />
-                    ) : (
-                      <ImageIcon className="w-6 h-6 text-slate-400" />
-                    )}
-                  </div>
-                  <div>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleImageChange}
-                      accept="image/png, image/jpeg"
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0c6760] hover:bg-[#09544e] text-white shadow-xs transition-colors"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Image</span>
-                    </button>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      JPG or PNG format, not exceeding 5MB.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* User Name */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  User Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Enter full name"
-                  className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760]"
-                  required
-                />
-              </div>
-
-              {/* Role & Department dropdowns matching Image 3 & 4 */}
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+              {isSuperAdmin && !editingUser && (
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Role <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-semibold mb-1">
+                    Company / Vendor
                   </label>
                   <select
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value as SystemUserRecord["role"])}
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760] cursor-pointer"
+                    value={formVendorId}
+                    onChange={(e) => setFormVendorId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Employee">Employee</option>
-                    <option value="Manager">Manager</option>
-                    <option value="Accountant">Accountant</option>
-                    <option value="User">User</option>
+                    <option value="">Platform Level (Global)</option>
+                    {vendors.map((v) => (
+                      <option key={v._id} value={v._id}>
+                        {v.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
+              )}
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Department <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-semibold mb-1">
+                    Full Name <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    value={formDepartment}
-                    onChange={(e) => setFormDepartment(e.target.value)}
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760] cursor-pointer"
-                  >
-                    <option value="Finance">Finance</option>
-                    <option value="Sales">Sales</option>
-                    <option value="HR">HR</option>
-                    <option value="IT">IT</option>
-                    <option value="Purchase">Purchase</option>
-                    <option value="Support">Support</option>
-                    <option value="Membership">Membership</option>
-                    <option value="General">General</option>
-                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="e.g. Nusrat Jahan"
+                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
                 </div>
-              </div>
-
-              {/* Email & Phone */}
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold mb-1">
                     Email <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="email"
+                    required
+                    disabled={Boolean(editingUser)}
                     value={formEmail}
                     onChange={(e) => setFormEmail(e.target.value)}
-                    placeholder="user@example.com"
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760]"
-                    required
+                    placeholder="manager@company.com"
+                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg disabled:opacity-60"
                   />
                 </div>
+              </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone <span className="text-rose-500">*</span>
-                  </label>
+                  <label className="block text-xs font-semibold mb-1">Phone</label>
                   <input
-                    type="tel"
+                    type="text"
                     value={formPhone}
                     onChange={(e) => setFormPhone(e.target.value)}
-                    placeholder="+1 202 555 0173"
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760]"
-                    required
+                    placeholder="+88017..."
+                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Department</label>
+                  <select
+                    value={formDepartment}
+                    onChange={(e) => setFormDepartment(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    {DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Status</label>
+                  <select
+                    value={formStatus}
+                    onChange={(e) =>
+                      setFormStatus(e.target.value as "ACTIVE" | "INACTIVE" | "BLOCKED")
+                    }
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                    <option value="BLOCKED">Blocked</option>
+                  </select>
                 </div>
               </div>
 
-              {/* Password & Confirm Password (Matching Image 3) */}
-              <div className="grid grid-cols-2 gap-3">
+              {!editingUser && (
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Password {!editingUser && <span className="text-rose-500">*</span>}
+                  <label className="block text-xs font-semibold mb-1">
+                    Password <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="password"
+                    required
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
-                    placeholder={editingUser ? "Leave blank to keep" : "••••••••"}
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760]"
-                    required={!editingUser}
+                    placeholder="Minimum 6 characters"
+                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Confirm Password {!editingUser && <span className="text-rose-500">*</span>}
-                  </label>
-                  <input
-                    type="password"
-                    value={formConfirmPassword}
-                    onChange={(e) => setFormConfirmPassword(e.target.value)}
-                    placeholder={editingUser ? "Leave blank to keep" : "••••••••"}
-                    className="w-full bg-white dark:bg-[#12141c] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0c6760]/20 focus:border-[#0c6760]"
-                    required={!editingUser}
-                  />
+              {/* Role & Permission Profile */}
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-800 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Role & Permissions
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Permission Profile (Custom Role)
+                    </label>
+                    <select
+                      value={formCustomRoleId}
+                      onChange={(e) => handleSelectCustomRole(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="">-- Use Default Tier Permissions --</option>
+                      {roles.map((r) => (
+                        <option key={r._id} value={r._id}>
+                          {r.name} ({r.baseRole})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Access Tier
+                    </label>
+                    <select
+                      value={formBaseRole}
+                      disabled={isBranchManager}
+                      onChange={(e) =>
+                        setFormBaseRole(
+                          e.target.value as "ADMIN" | "BRANCH_MANAGER" | "STAFF"
+                        )
+                      }
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      {!isBranchManager && <option value="ADMIN">Vendor Admin</option>}
+                      {!isBranchManager && (
+                        <option value="BRANCH_MANAGER">Branch Manager</option>
+                      )}
+                      <option value="STAFF">Staff / Member</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800/80">
+              {/* Branch Assignment */}
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#12141c] border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Branch Access
+                  </p>
+                  <span className="text-[11px] text-slate-400">
+                    {formBaseRole === "ADMIN"
+                      ? "Leave empty for all company branches, or select specific branches"
+                      : "Assign primary and permitted branches"}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium mb-1">
+                    Primary Branch
+                  </label>
+                  <select
+                    value={formPrimaryBranchId}
+                    onChange={(e) => setFormPrimaryBranchId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="">
+                      {formBaseRole === "ADMIN"
+                        ? "All Company Branches"
+                        : "-- Select Primary Branch --"}
+                    </option>
+                    {vendorBranches.map((br) => (
+                      <option key={br._id} value={br._id}>
+                        {br.branchName} ({br.branchCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {vendorBranches.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-medium mb-1.5">
+                      Allowed Branches (Multi-Branch Access)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto">
+                      {vendorBranches.map((br) => (
+                        <label
+                          key={br._id}
+                          className="flex items-center gap-2 px-3 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] text-xs cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={formBranchIds.includes(br._id)}
+                            onChange={() => handleToggleBranch(br._id)}
+                            className="rounded border-slate-300 text-[#0c6760]"
+                          />
+                          <span className="truncate font-medium">
+                            {br.branchName}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400 ml-auto">
+                            {br.branchCode}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="px-4 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0c6760] hover:bg-[#09544e] text-white shadow-xs transition-colors cursor-pointer"
+                  disabled={isCreating || isUpdating}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-[#0c6760] hover:bg-[#09544e] rounded-lg disabled:opacity-60 cursor-pointer"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {editingUser ? "Update User" : "Add User"}
+                  {isCreating || isUpdating
+                    ? "Saving..."
+                    : editingUser
+                    ? "Save Changes"
+                    : "Create Member"}
                 </button>
               </div>
             </form>
@@ -850,37 +916,32 @@ export default function UserManagement() {
         </div>
       )}
 
-      {/* ======================= MODAL: DELETE CONFIRMATION ======================= */}
+      {/* DELETE MODAL */}
       {deletingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#181b24] border border-slate-200 dark:border-slate-800 rounded-md w-full max-w-sm shadow-2xl p-5 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-500 flex items-center justify-center mx-auto">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Delete User?
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Are you sure you want to remove{" "}
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  "{deletingUser.name}"
-                </span>
-                ?
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2 pt-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#181b24] w-full max-w-sm rounded-md shadow-2xl border border-slate-200 dark:border-slate-700 p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Remove Team Member
+            </h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to remove{" "}
+              <strong>{deletingUser.name}</strong> ({deletingUser.email})?
+            </p>
+            <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setDeletingUser(null)}
-                className="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="px-4 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg"
               >
                 Cancel
               </button>
               <button
+                type="button"
+                disabled={isDeleting}
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
               >
-                Confirm Delete
+                {isDeleting ? "Removing..." : "Remove"}
               </button>
             </div>
           </div>

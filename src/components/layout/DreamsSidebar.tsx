@@ -15,6 +15,8 @@ import { erpNavSections, NavItem, NavSection } from "@/config/erpNavData";
 import { toast } from "sonner";
 import { useAppDispatch } from "@/redux/hook";
 import { authApi, useLogoutMutation } from "@/redux/features/auth/auth.api";
+import { usePermissions } from "@/hooks/usePermissions";
+import { clearActiveTenant } from "@/utils/tenantContext";
 
 interface DreamsSidebarProps {
   isOpen: boolean;
@@ -33,6 +35,7 @@ export const DreamsSidebar: React.FC<DreamsSidebarProps> = ({
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const [logout] = useLogoutMutation();
+  const { userRole: currentUserRole, can } = usePermissions();
 
   // Menu Search Query
   const [searchQuery, setSearchQuery] = useState("");
@@ -49,6 +52,7 @@ export const DreamsSidebar: React.FC<DreamsSidebarProps> = ({
       console.warn("Logout request completed or handled:", e);
     }
     dispatch(authApi.util.resetApiState());
+    clearActiveTenant();
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     sessionStorage.clear();
@@ -86,15 +90,24 @@ export const DreamsSidebar: React.FC<DreamsSidebarProps> = ({
     return false;
   };
 
-  // Filter sections and items based on search query without mutating menu content
+  // Filter sections and items based on user role and search query without mutating menu content
   const filteredSections = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return erpNavSections;
 
     return erpNavSections
       .map((section) => {
         const matchingItems = section.items
+          .filter((item) => {
+            if (item.roles && item.roles.length > 0) {
+              if (!currentUserRole || !item.roles.includes(currentUserRole)) return false;
+            }
+            if (item.module) {
+              return can(item.module, "view");
+            }
+            return true;
+          })
           .map((item) => {
+            if (!q) return item;
             const itemMatches = item.title.toLowerCase().includes(q);
             if (item.subItems && item.subItems.length > 0) {
               const matchingSubs = item.subItems.filter((sub) =>
@@ -122,7 +135,7 @@ export const DreamsSidebar: React.FC<DreamsSidebarProps> = ({
         return null;
       })
       .filter(Boolean) as NavSection[];
-  }, [searchQuery]);
+  }, [searchQuery, currentUserRole, can]);
 
   const hasSearchResults = filteredSections.length > 0;
 

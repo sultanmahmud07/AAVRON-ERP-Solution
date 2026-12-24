@@ -1,6 +1,7 @@
 import config from "@/config";
 import axios, { AxiosError, AxiosRequestConfig } from "axios";
 import { handleSessionExpired } from "@/utils/sessionHandler";
+import { getActiveTenant } from "@/utils/tenantContext";
 
 export const axiosInstance = axios.create({
   baseURL: config.baseUrl,
@@ -10,6 +11,14 @@ export const axiosInstance = axios.create({
 // Add a request interceptor
 axiosInstance.interceptors.request.use(
   function (cfg) {
+    const activeTenant = getActiveTenant();
+    cfg.headers = cfg.headers || {};
+    if (activeTenant.vendorId && !cfg.headers["x-vendor-id"]) {
+      cfg.headers["x-vendor-id"] = activeTenant.vendorId;
+    }
+    if (activeTenant.branchId && !cfg.headers["x-branch-id"]) {
+      cfg.headers["x-branch-id"] = activeTenant.branchId;
+    }
     return cfg;
   },
   function (error) {
