@@ -48,6 +48,7 @@ import {
   Tags,
   User,
   Store,
+  Globe,
   Settings as SettingsGear,
 } from "lucide-react";
 
@@ -224,6 +225,18 @@ export const erpNavSections: NavSection[] = [
       { title: "Performance & Appraisal", icon: Award, url: "/hrm/performance", module: "HRM & Payroll" },
       { title: "Training & Development", icon: ShieldCheck, url: "/hrm/training", module: "HRM & Payroll" },
       { title: "HR Analytics", icon: LineChart, url: "/hrm/analytics", module: "HRM & Payroll" },
+    ],
+  },
+  {
+    sectionTitle: "Website & Storefront",
+    items: [
+      {
+        title: "Website CMS",
+        icon: Globe,
+        url: "/system/website-cms",
+        module: "Category Management",
+        roles: ["SUPER_ADMIN", "ADMIN", "VENDOR", "BRANCH_MANAGER"],
+      },
     ],
   },
   {

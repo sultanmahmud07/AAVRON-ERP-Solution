@@ -42,6 +42,7 @@ import DeleteRequestsPage from "@/pages/system/DeleteRequestsPage";
 import SettingsPage from "@/pages/system/SettingsPage";
 import BranchPage from "@/pages/system/BranchPage";
 import VendorsPage from "@/pages/system/VendorsPage";
+import WebsiteCmsPage from "@/pages/system/WebsiteCmsPage";
 import ManageQuotesPage from "@/pages/sales/ManageQuotesPage";
 import CreateQuotePage from "@/pages/sales/CreateQuotePage";
 import RefundsPage from "@/pages/sales/RefundsPage";
@@ -689,6 +690,14 @@ export const router = createBrowserRouter([
       {
         path: "system/settings/:tab",
         Component: SettingsPage,
+      },
+      {
+        path: "system/website-cms",
+        Component: WebsiteCmsPage,
+      },
+      {
+        path: "cms",
+        Component: WebsiteCmsPage,
       },
 
       // Applications & Layouts

@@ -143,6 +143,7 @@ export const CompanySelector: React.FC = () => {
         "VARIANT",
         "SUPPLIER",
         "WAREHOUSE",
+        "CMS",
         "BRANCH",
         "USER",
         "ROLE",

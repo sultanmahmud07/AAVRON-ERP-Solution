@@ -12,6 +12,9 @@ export interface ICategoryApiItem {
   metaKeywords?: string[];
   itemCount?: number;
   subcategoriesCount?: number;
+  tagline?: string;
+  badge?: string;
+  startingPrice?: number;
   status: "Active" | "Inactive";
   vendor?: string | { _id: string; name: string; slug: string; shortName?: string };
   branch?: string | { _id: string; branchName: string; branchCode: string };
