@@ -34,6 +34,9 @@ import {
   ICmsHomeSection,
   ICmsNavbarItem,
   ICmsPromoBanner,
+  ICmsRunwayHero,
+  ICmsRunwayLook,
+  ICmsRunwayPinItem,
   TCmsProductSourceType,
   TCmsSectionType,
   useGetCmsQuery,
@@ -51,7 +54,7 @@ import { getActiveTenant, TENANT_CHANGED_EVENT } from "@/utils/tenantContext";
 const getErrorMessage = (err: unknown, fallback: string) =>
   (err as IApiError)?.data?.message || fallback;
 
-type CmsTab = "sections" | "navbar" | "banners" | "categories" | "seo";
+type CmsTab = "sections" | "runway" | "navbar" | "banners" | "categories" | "seo";
 
 const SECTION_TYPE_META: Record<
   TCmsSectionType,
@@ -60,6 +63,10 @@ const SECTION_TYPE_META: Record<
   hero: {
     label: "Hero Carousel",
     colorClass: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300",
+  },
+  runway_hero: {
+    label: "Try the Look Runway Hero",
+    colorClass: "bg-pink-50 text-pink-700 dark:bg-pink-950/40 dark:text-pink-300",
   },
   featured_categories: {
     label: "Featured Categories",
@@ -90,6 +97,29 @@ const SECTION_TYPE_META: Record<
     colorClass: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   },
 };
+
+const DEFAULT_RUNWAY_HERO: ICmsRunwayHero = {
+  enabled: true,
+  title: "Try the Look.",
+  subtitle: "Styled head to toe with real catalog pieces. Drag to orbit or tap a pin to shop.",
+  autoplay: true,
+  autoplaySpeed: 5000,
+  accentColor: "#3b0305",
+  looks: [],
+};
+
+const WEAR_SLOT_PRESETS = [
+  "T-Shirt",
+  "Pant",
+  "Sneaker",
+  "Hoodie",
+  "Sweatshirt",
+  "Jacket",
+  "Watch",
+  "Cap",
+  "Belt",
+  "Bag",
+];
 
 const DEFAULT_PROMO: ICmsPromoBanner = {
   isActive: true,
@@ -198,6 +228,12 @@ export default function WebsiteCmsManager() {
   const [expandedSectionId, setExpandedSectionId] = useState<string | null>(null);
   const [productPickerQuery, setProductPickerQuery] = useState("");
 
+  const [runwayHero, setRunwayHero] = useState<ICmsRunwayHero>(DEFAULT_RUNWAY_HERO);
+  const [activePinTarget, setActivePinTarget] = useState<{
+    lookId: string;
+    itemId: string;
+  } | null>(null);
+
   const [seoMetaTitle, setSeoMetaTitle] = useState("");
   const [seoMetaDescription, setSeoMetaDescription] = useState("");
   const [seoOgImage, setSeoOgImage] = useState("");
@@ -260,6 +296,18 @@ export default function WebsiteCmsManager() {
     setHomeSections(
       [...(data.homeSections || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     );
+
+    if (data.runwayHero) {
+      setRunwayHero({
+        ...DEFAULT_RUNWAY_HERO,
+        ...data.runwayHero,
+        looks: [...(data.runwayHero.looks || [])].sort(
+          (a, b) => (a.order ?? 0) - (b.order ?? 0)
+        ),
+      });
+    } else {
+      setRunwayHero(DEFAULT_RUNWAY_HERO);
+    }
 
     setSeoMetaTitle(data.seo?.metaTitle || "");
     setSeoMetaDescription(data.seo?.metaDescription || "");
@@ -513,6 +561,13 @@ export default function WebsiteCmsManager() {
         showAllActiveCategories: showAllActiveCats,
         items: featuredCategories.map((c, idx) => ({ ...c, order: idx })),
       },
+      runwayHero: {
+        ...runwayHero,
+        looks: (runwayHero.looks || []).map((look, idx) => ({
+          ...look,
+          order: idx,
+        })),
+      },
       homeSections: homeSections.map((sec, idx) => ({ ...sec, order: idx })),
       seo: {
         metaTitle: seoMetaTitle.trim(),
@@ -608,6 +663,7 @@ export default function WebsiteCmsManager() {
         {(
           [
             { key: "sections", label: "Homepage Sections & Serial", icon: Layers },
+            { key: "runway", label: "Try the Look Hero", icon: Sparkles },
             { key: "navbar", label: "Navbar & Branding", icon: Navigation },
             { key: "banners", label: "Hero & Promo Banners", icon: ImageIcon },
             { key: "categories", label: "Featured Categories", icon: LayoutGrid },
@@ -655,6 +711,13 @@ export default function WebsiteCmsManager() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleAddSection("runway_hero")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-pink-500/40 text-pink-700 dark:text-pink-300 bg-pink-50/50 dark:bg-pink-950/30 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Runway Hero
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleAddSection("product_slider")}
@@ -1267,6 +1330,641 @@ export default function WebsiteCmsManager() {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: TRY THE LOOK RUNWAY HERO */}
+          {activeTab === "runway" && (
+            <div className="space-y-6">
+              <div className="bg-white dark:bg-[#181b24] rounded-md border border-slate-200/80 dark:border-slate-800/80 p-5 space-y-5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#0c6760]" />
+                      Try the Look — 3D Runway Hero Manager
+                    </h2>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Upload model outfit photos, choose worn items (T-Shirt, Pant, Sneaker, etc.) from your real product catalog, and click the photo to position hotspot pins.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={runwayHero.enabled}
+                        onChange={(e) =>
+                          setRunwayHero((prev) => ({ ...prev, enabled: e.target.checked }))
+                        }
+                        className="accent-[#0c6760]"
+                      />
+                      Enable Runway Hero
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lookId = `look-${Date.now()}`;
+                        const firstThree = [
+                          {
+                            id: `item-${Date.now()}-1`,
+                            slotLabel: "T-Shirt",
+                            productId: catalogProducts[0]?._id || "",
+                            productSlug: catalogProducts[0]?.slug || "",
+                            pinX: 48,
+                            pinY: 38,
+                            tag: "New",
+                          },
+                          {
+                            id: `item-${Date.now()}-2`,
+                            slotLabel: "Pant",
+                            productId: catalogProducts[1]?._id || "",
+                            productSlug: catalogProducts[1]?.slug || "",
+                            pinX: 47,
+                            pinY: 64,
+                            tag: "",
+                          },
+                          {
+                            id: `item-${Date.now()}-3`,
+                            slotLabel: "Sneaker",
+                            productId: catalogProducts[2]?._id || "",
+                            productSlug: catalogProducts[2]?.slug || "",
+                            pinX: 45,
+                            pinY: 92,
+                            tag: "",
+                          },
+                        ];
+                        const newLook: ICmsRunwayLook = {
+                          id: lookId,
+                          name: `Look ${(runwayHero.looks?.length || 0) + 1}`,
+                          modelImage: "/images/banners/banner-1.png",
+                          modelImageAlt: "Runway Look",
+                          bundleDiscountPercent: 10,
+                          items: firstThree,
+                          order: runwayHero.looks?.length || 0,
+                          isActive: true,
+                        };
+                        setRunwayHero((prev) => ({
+                          ...prev,
+                          looks: [...(prev.looks || []), newLook],
+                        }));
+                        setActivePinTarget({ lookId, itemId: firstThree[0].id });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-slate-900 text-white dark:bg-white dark:text-slate-900 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Model Look
+                    </button>
+                  </div>
+                </div>
+
+                {/* Runway Hero Global Options */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">Hero Headline</label>
+                    <input
+                      type="text"
+                      value={runwayHero.title}
+                      onChange={(e) =>
+                        setRunwayHero((prev) => ({ ...prev, title: e.target.value }))
+                      }
+                      placeholder="Try the Look."
+                      className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label className="block font-semibold mb-1">Hero Subtitle</label>
+                    <input
+                      type="text"
+                      value={runwayHero.subtitle || ""}
+                      onChange={(e) =>
+                        setRunwayHero((prev) => ({ ...prev, subtitle: e.target.value }))
+                      }
+                      placeholder="Styled head to toe with real catalog pieces."
+                      className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Autoplay Speed (ms)</label>
+                    <input
+                      type="number"
+                      min={2000}
+                      max={15000}
+                      step={500}
+                      value={runwayHero.autoplaySpeed ?? 5000}
+                      onChange={(e) =>
+                        setRunwayHero((prev) => ({
+                          ...prev,
+                          autoplaySpeed: Number(e.target.value) || 5000,
+                        }))
+                      }
+                      className="w-full px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                    />
+                  </div>
+                  <div className="flex items-end gap-3">
+                    <div className="flex-1">
+                      <label className="block font-semibold mb-1">Accent Color</label>
+                      <input
+                        type="color"
+                        value={runwayHero.accentColor || "#3b0305"}
+                        onChange={(e) =>
+                          setRunwayHero((prev) => ({ ...prev, accentColor: e.target.value }))
+                        }
+                        className="h-8 w-full rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 pb-1.5 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={runwayHero.autoplay}
+                        onChange={(e) =>
+                          setRunwayHero((prev) => ({ ...prev, autoplay: e.target.checked }))
+                        }
+                        className="accent-[#0c6760]"
+                      />
+                      Autoplay
+                    </label>
+                  </div>
+                </div>
+
+                {/* Looks List */}
+                {(runwayHero.looks || []).length === 0 ? (
+                  <div className="py-12 px-4 text-center rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-[#12141c] space-y-3">
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      No custom Runway Looks added yet
+                    </p>
+                    <p className="text-xs text-slate-400 max-w-md mx-auto">
+                      Click &ldquo;Add Model Look&rdquo; above to upload your full-body model image and assign real T-Shirt, Pant, Sneaker, or other products from your catalog. While no active Runway Looks are published, your storefront displays your Hero Banners carousel.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {runwayHero.looks.map((look, lIdx) => {
+                      const activeItemIdForLook =
+                        activePinTarget?.lookId === look.id
+                          ? activePinTarget.itemId
+                          : look.items[0]?.id || "";
+
+                      const updateLook = (patch: Partial<ICmsRunwayLook>) => {
+                        setRunwayHero((prev) => ({
+                          ...prev,
+                          looks: prev.looks.map((lk) =>
+                            lk.id === look.id ? { ...lk, ...patch } : lk
+                          ),
+                        }));
+                      };
+
+                      const updatePinItem = (
+                        itemId: string,
+                        patch: Partial<ICmsRunwayPinItem>
+                      ) => {
+                        updateLook({
+                          items: look.items.map((it) =>
+                            it.id === itemId ? { ...it, ...patch } : it
+                          ),
+                        });
+                      };
+
+                      return (
+                        <div
+                          key={look.id}
+                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-[#12141c] p-4 space-y-4"
+                        >
+                          {/* Look Card Header */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-mono text-[11px] font-bold">
+                                #{lIdx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                value={look.name}
+                                onChange={(e) => updateLook({ name: e.target.value })}
+                                placeholder="Look Name (e.g. The City Edit)"
+                                className="px-3 py-1 text-xs font-bold rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
+                              />
+                              <div className="flex items-center gap-1.5 text-xs">
+                                <span className="text-slate-400">Bundle Discount %:</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={80}
+                                  value={look.bundleDiscountPercent ?? 10}
+                                  onChange={(e) =>
+                                    updateLook({
+                                      bundleDiscountPercent: Number(e.target.value) || 0,
+                                    })
+                                  }
+                                  className="w-16 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={lIdx === 0}
+                                onClick={() =>
+                                  setRunwayHero((prev) => ({
+                                    ...prev,
+                                    looks: reorderList(prev.looks, lIdx, lIdx - 1),
+                                  }))
+                                }
+                                className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={lIdx === runwayHero.looks.length - 1}
+                                onClick={() =>
+                                  setRunwayHero((prev) => ({
+                                    ...prev,
+                                    looks: reorderList(prev.looks, lIdx, lIdx + 1),
+                                  }))
+                                }
+                                className="p-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <label className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={look.isActive}
+                                  onChange={(e) => updateLook({ isActive: e.target.checked })}
+                                  className="accent-[#0c6760]"
+                                />
+                                Active
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (look.modelImage.includes("res.cloudinary.com")) {
+                                    setDeletedImages((prev) => [...prev, look.modelImage]);
+                                  }
+                                  setRunwayHero((prev) => ({
+                                    ...prev,
+                                    looks: prev.looks.filter((lk) => lk.id !== look.id),
+                                  }));
+                                }}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                            {/* Left: Interactive Model Photo & Pin Placer */}
+                            <div className="lg:col-span-4 space-y-2.5">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-slate-700 dark:text-slate-200">
+                                  Model Outfit Photo
+                                </span>
+                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0c6760] text-white text-[11px] font-semibold cursor-pointer">
+                                  <ImagePlus className="w-3 h-3" />
+                                  {uploadingKey === `runway-${look.id}`
+                                    ? "Uploading..."
+                                    : "Upload Model Photo"}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      const url = await handleCloudinaryUpload(
+                                        file,
+                                        `runway-${look.id}`,
+                                        look.modelImage
+                                      );
+                                      if (url) updateLook({ modelImage: url });
+                                    }}
+                                  />
+                                </label>
+                              </div>
+
+                              {/* Interactive Click-to-Position Hotspot Canvas */}
+                              <div
+                                className="relative aspect-[9/16] max-h-[420px] w-full mx-auto rounded-md overflow-hidden border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#181b24] cursor-crosshair select-none"
+                                onClick={(e) => {
+                                  if (!activeItemIdForLook) return;
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const xPct = Math.round(
+                                    ((e.clientX - rect.left) / rect.width) * 100
+                                  );
+                                  const yPct = Math.round(
+                                    ((e.clientY - rect.top) / rect.height) * 100
+                                  );
+                                  updatePinItem(activeItemIdForLook, {
+                                    pinX: Math.max(0, Math.min(100, xPct)),
+                                    pinY: Math.max(0, Math.min(100, yPct)),
+                                  });
+                                }}
+                                title="Click anywhere on photo to place the active piece pin"
+                              >
+                                <img
+                                  src={look.modelImage || "/images/banners/banner-1.png"}
+                                  alt={look.name}
+                                  className="w-full h-full object-contain pointer-events-none"
+                                />
+                                {look.items.map((item, idx) => {
+                                  const isSelectedPin = activeItemIdForLook === item.id;
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        setActivePinTarget({
+                                          lookId: look.id,
+                                          itemId: item.id,
+                                        });
+                                      }}
+                                      style={{
+                                        left: `${item.pinX}%`,
+                                        top: `${item.pinY}%`,
+                                      }}
+                                      className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shadow-md transition ${
+                                        isSelectedPin
+                                          ? "bg-[#3b0305] text-white ring-4 ring-[#3b0305]/30 scale-115"
+                                          : "bg-white text-slate-900 border border-slate-300"
+                                      }`}
+                                      title={`Pin ${idx + 1}: ${item.slotLabel}`}
+                                    >
+                                      {idx + 1}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <p className="text-[10px] text-center text-slate-400">
+                                Select a piece on the right, then click anywhere on the model photo to set its pin spot.
+                              </p>
+
+                              <input
+                                type="text"
+                                value={look.modelImage}
+                                onChange={(e) => updateLook({ modelImage: e.target.value })}
+                                placeholder="Or paste transparent/portrait image URL..."
+                                className="w-full px-2.5 py-1.5 text-[11px] font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24]"
+                              />
+                            </div>
+
+                            {/* Right: Worn Dress Items (T-Shirt, Pant, Sneaker, etc.) */}
+                            <div className="lg:col-span-8 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                  Model Worn Dress &amp; Products ({look.items.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newItemId = `item-${Date.now()}`;
+                                    const newPin: ICmsRunwayPinItem = {
+                                      id: newItemId,
+                                      slotLabel: "Accessory",
+                                      productId: "",
+                                      productSlug: "",
+                                      pinX: 50,
+                                      pinY: 50,
+                                      tag: "",
+                                    };
+                                    updateLook({ items: [...look.items, newPin] });
+                                    setActivePinTarget({ lookId: look.id, itemId: newItemId });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181b24] cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" /> Add Piece
+                                </button>
+                              </div>
+
+                              <div className="space-y-3">
+                                {look.items.map((item, pIdx) => {
+                                  const isSelectedPin = activeItemIdForLook === item.id;
+                                  const matchedProd = catalogProducts.find(
+                                    (p) =>
+                                      p._id === item.productId || p.slug === item.productSlug
+                                  );
+
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      onClick={() =>
+                                        setActivePinTarget({ lookId: look.id, itemId: item.id })
+                                      }
+                                      className={`p-3 rounded-md border text-xs space-y-2.5 cursor-pointer transition ${
+                                        isSelectedPin
+                                          ? "border-[#0c6760] bg-white dark:bg-[#181b24] ring-1 ring-[#0c6760]/30"
+                                          : "border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-[#181b24]/70"
+                                      }`}
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <span
+                                            className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center ${
+                                              isSelectedPin
+                                                ? "bg-[#3b0305] text-white"
+                                                : "bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100"
+                                            }`}
+                                          >
+                                            {pIdx + 1}
+                                          </span>
+                                          <span className="font-bold text-slate-800 dark:text-slate-100">
+                                            Pin #{pIdx + 1} — {item.slotLabel || "Piece"}
+                                          </span>
+                                          {isSelectedPin && (
+                                            <span className="text-[10px] text-[#0c6760] font-semibold">
+                                              (Active on photo)
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={(ev) => {
+                                            ev.stopPropagation();
+                                            updateLook({
+                                              items: look.items.filter((x) => x.id !== item.id),
+                                            });
+                                          }}
+                                          className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                          title="Remove piece"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                        {/* Wear Dress Slot (T-Shirt, Pant, Sneaker...) */}
+                                        <div className="sm:col-span-4">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Wear Dress Slot
+                                          </label>
+                                          <select
+                                            value={
+                                              WEAR_SLOT_PRESETS.includes(item.slotLabel)
+                                                ? item.slotLabel
+                                                : "Custom"
+                                            }
+                                            onChange={(e) => {
+                                              if (e.target.value !== "Custom") {
+                                                updatePinItem(item.id, {
+                                                  slotLabel: e.target.value,
+                                                });
+                                              }
+                                            }}
+                                            className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          >
+                                            {WEAR_SLOT_PRESETS.map((preset) => (
+                                              <option key={preset} value={preset}>
+                                                {preset}
+                                              </option>
+                                            ))}
+                                            <option value="Custom">Custom...</option>
+                                          </select>
+                                        </div>
+
+                                        {/* Select Real Product from DB */}
+                                        <div className="sm:col-span-8">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Assign Real Catalog Product
+                                          </label>
+                                          <select
+                                            value={item.productId || ""}
+                                            onChange={(e) => {
+                                              const prod = catalogProducts.find(
+                                                (p) => p._id === e.target.value
+                                              );
+                                              updatePinItem(item.id, {
+                                                productId: prod?._id || "",
+                                                productSlug: prod?.slug || "",
+                                              });
+                                            }}
+                                            className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          >
+                                            <option value="">
+                                              — Select product from database ({catalogProducts.length}) —
+                                            </option>
+                                            {catalogProducts.map((p) => (
+                                              <option key={p._id} value={p._id}>
+                                                {p.name} — ৳{p.price} ({p.category || "Product"})
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+
+                                        {/* Custom slot label if needed + Pin Coordinates + Tag */}
+                                        <div className="sm:col-span-4">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Custom Label
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={item.slotLabel}
+                                            onChange={(e) =>
+                                              updatePinItem(item.id, {
+                                                slotLabel: e.target.value,
+                                              })
+                                            }
+                                            placeholder="T-Shirt / Pant / Sneaker"
+                                            className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          />
+                                        </div>
+
+                                        <div className="sm:col-span-4">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Badge Tag (optional)
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={item.tag || ""}
+                                            onChange={(e) =>
+                                              updatePinItem(item.id, { tag: e.target.value })
+                                            }
+                                            placeholder="e.g. New / Drop"
+                                            className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          />
+                                        </div>
+
+                                        <div className="sm:col-span-2">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Pin X %
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            value={item.pinX}
+                                            onChange={(e) =>
+                                              updatePinItem(item.id, {
+                                                pinX: Math.max(
+                                                  0,
+                                                  Math.min(100, Number(e.target.value) || 0)
+                                                ),
+                                              })
+                                            }
+                                            className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          />
+                                        </div>
+
+                                        <div className="sm:col-span-2">
+                                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                                            Pin Y %
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            value={item.pinY}
+                                            onChange={(e) =>
+                                              updatePinItem(item.id, {
+                                                pinY: Math.max(
+                                                  0,
+                                                  Math.min(100, Number(e.target.value) || 0)
+                                                ),
+                                              })
+                                            }
+                                            className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#12141c]"
+                                          />
+                                        </div>
+                                      </div>
+
+                                      {/* Real Product Preview Strip */}
+                                      {matchedProd && (
+                                        <div className="flex items-center gap-3 p-2 rounded bg-slate-50 dark:bg-[#12141c] border border-slate-200/80 dark:border-slate-800">
+                                          <img
+                                            src={
+                                              matchedProd.images?.[0] ||
+                                              "/images/banners/banner-1.png"
+                                            }
+                                            alt={matchedProd.name}
+                                            className="w-9 h-11 object-cover rounded border border-slate-200"
+                                          />
+                                          <div className="flex-1 min-w-0">
+                                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                              {matchedProd.name}
+                                            </p>
+                                            <p className="text-[10px] text-slate-400">
+                                              ৳{matchedProd.price} • Stock: {matchedProd.stock}
+                                              {matchedProd.sizes?.length
+                                                ? ` • Sizes: ${matchedProd.sizes.join(", ")}`
+                                                : ""}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
